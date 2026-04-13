@@ -40,7 +40,7 @@ def _encode_global_features(board: chess.Board) -> np.ndarray:
             float(board.has_queenside_castling_rights(chess.BLACK)),
             board.halfmove_clock / 100.0,
             board.fullmove_number / 200.0,
-            float(board.is_repetition(2)),
+            float(board.ep_square is not None),
         ],
         dtype=np.float32,
     )

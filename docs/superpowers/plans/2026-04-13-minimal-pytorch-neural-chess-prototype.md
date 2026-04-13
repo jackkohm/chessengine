@@ -228,11 +228,18 @@ git commit -m "chore: bootstrap pytorch neural chess prototype"
 
 - [ ] **Step 1: Write the failing board-encoding test**
 
+The eighth global feature must be reconstructible from FEN alone (for example, an en-passant-target flag via `board.ep_square is not None`). Do not use `board.is_repetition(2)` when encoding from bare FEN strings, because repetition history is not present in FEN.
+
 ```python
 import chess
+import pytest
 
 from neuralchessengine.board.encoding import encode_fens
 from neuralchessengine.board.move_vocab import move_to_index
+
+
+def _square_index(file_idx: int, rank_idx: int) -> int:
+    return chess.square(file_idx, rank_idx)
 
 
 def test_encode_fens_returns_square_tokens_globals_and_legal_mask() -> None:
@@ -242,6 +249,46 @@ def test_encode_fens_returns_square_tokens_globals_and_legal_mask() -> None:
     assert batch.global_features.shape == (2, 8)
     assert batch.legal_move_mask.shape[0] == 2
     assert bool(batch.legal_move_mask[0, move_to_index("e2e4")])
+
+
+def test_encode_fens_starting_position_tokens_and_globals_match_fen() -> None:
+    batch = encode_fens([chess.STARTING_FEN])
+    tokens = batch.square_tokens[0]
+
+    e1 = _square_index(4, 0)
+    e8 = _square_index(4, 7)
+    assert tokens[e1].item() == 6  # K
+    assert tokens[e8].item() == 12  # k
+    assert tokens[0].item() == 4  # a1 rook (R)
+
+    g = batch.global_features[0]
+    assert g[0].item() == pytest.approx(1.0)  # white to move
+    assert g[1].item() == pytest.approx(1.0)  # W O-O
+    assert g[2].item() == pytest.approx(1.0)  # W O-O-O
+    assert g[3].item() == pytest.approx(1.0)  # B O-O
+    assert g[4].item() == pytest.approx(1.0)  # B O-O-O
+    assert g[5].item() == pytest.approx(0.0)  # halfmove / 100
+    assert g[6].item() == pytest.approx(1.0 / 200.0)  # fullmove / 200
+    assert g[7].item() == pytest.approx(0.0)  # no en-passant square in FEN
+
+
+def test_legal_move_mask_excludes_illegal_move() -> None:
+    batch = encode_fens([chess.STARTING_FEN])
+    assert not bool(batch.legal_move_mask[0, move_to_index("e2e5")])
+
+
+def test_legal_move_mask_includes_promotion_when_applicable() -> None:
+    batch = encode_fens(["2k5/4P3/8/8/8/8/8/4K3 w - - 0 1"])
+    assert bool(batch.legal_move_mask[0, move_to_index("e7e8q")])
+
+
+def test_en_passant_global_feature_set_when_fen_has_ep_square() -> None:
+    board = chess.Board()
+    for uci in ("e2e4", "a7a6", "e4e5", "d7d5"):
+        board.push_uci(uci)
+    assert board.ep_square is not None
+    batch = encode_fens([board.fen()])
+    assert batch.global_features[0, 7].item() == pytest.approx(1.0)
 ```
 
 - [ ] **Step 2: Run the test to verify it fails**
@@ -352,7 +399,7 @@ def _encode_global_features(board: chess.Board) -> np.ndarray:
             float(board.has_queenside_castling_rights(chess.BLACK)),
             board.halfmove_clock / 100.0,
             board.fullmove_number / 200.0,
-            float(board.is_repetition(2)),
+            float(board.ep_square is not None),
         ],
         dtype=np.float32,
     )
@@ -1078,7 +1125,7 @@ git commit -m "feat: add smoke training loop"
 
 - The repository contains `environment.yml`, and `conda env update -n chess -f environment.yml --prune` is the canonical setup path.
 - CUDA smoke test passes and fails fast if PyTorch falls back to CPU.
-- FEN encoding returns square tokens, eight global features, and legal-move masks.
+- FEN encoding returns square tokens, eight global features (the last is a FEN-derived en-passant-target flag, not repetition state), and legal-move masks.
 - Synthetic trace batches expose policy, WDL, move-quality, collapse, uncertainty, and halting targets.
 - Baseline planner emits masked policy logits and distributional value heads.
 - Recurrent planner uses a shared `PlannerStep` instance and returns per-step halting traces.
