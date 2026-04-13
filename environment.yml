@@ -12,3 +12,4 @@ dependencies:
   - pip:
       - python-chess
       - pytest
+      - -e .
