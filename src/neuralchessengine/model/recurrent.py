@@ -11,12 +11,16 @@ from neuralchessengine.model.transformer import TransformerTrunk
 @dataclass(frozen=True)
 class RecurrentOutputs:
     policy_logits: torch.Tensor
+    rank_stability_logits: torch.Tensor
+    improvement_logits: torch.Tensor
     wdl_logits: torch.Tensor
     move_quality_logits: torch.Tensor
     collapse_logits: torch.Tensor
     uncertainty: torch.Tensor
     halting_logits: torch.Tensor
     step_policy_logits: torch.Tensor
+    step_rank_stability_logits: torch.Tensor
+    step_improvement_logits: torch.Tensor
     step_halting_logits: torch.Tensor
 
 
@@ -50,11 +54,15 @@ class RecurrentPlanner(nn.Module):
         last = step_outputs[-1]
         return RecurrentOutputs(
             policy_logits=last.policy_logits,
+            rank_stability_logits=last.rank_stability_logits,
+            improvement_logits=last.improvement_logits,
             wdl_logits=last.wdl_logits,
             move_quality_logits=last.move_quality_logits,
             collapse_logits=last.collapse_logits,
             uncertainty=last.uncertainty,
             halting_logits=last.halting_logits,
             step_policy_logits=torch.stack([output.policy_logits for output in step_outputs], dim=0),
+            step_rank_stability_logits=torch.stack([output.rank_stability_logits for output in step_outputs], dim=0),
+            step_improvement_logits=torch.stack([output.improvement_logits for output in step_outputs], dim=0),
             step_halting_logits=torch.stack([output.halting_logits for output in step_outputs], dim=0),
         )

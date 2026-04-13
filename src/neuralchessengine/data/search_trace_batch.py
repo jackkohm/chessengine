@@ -14,6 +14,8 @@ class SearchTraceBatch:
     board: BoardBatch
     policy_targets: torch.Tensor
     step_policy_targets: torch.Tensor
+    rank_stability_targets: torch.Tensor
+    improvement_targets: torch.Tensor
     wdl_targets: torch.Tensor
     move_quality_targets: torch.Tensor
     collapse_targets: torch.Tensor
@@ -25,6 +27,8 @@ class SearchTraceBatch:
             board=self.board.to(device),
             policy_targets=self.policy_targets.to(device),
             step_policy_targets=self.step_policy_targets.to(device),
+            rank_stability_targets=self.rank_stability_targets.to(device),
+            improvement_targets=self.improvement_targets.to(device),
             wdl_targets=self.wdl_targets.to(device),
             move_quality_targets=self.move_quality_targets.to(device),
             collapse_targets=self.collapse_targets.to(device),
@@ -73,6 +77,39 @@ def _derive_halting_targets(selected_snapshots) -> torch.Tensor:
     return torch.tensor(values, dtype=torch.float32)
 
 
+def _rank_maps(selected_snapshots):
+    return [{move: rank for rank, move in enumerate(snapshot.ranked_moves)} for snapshot in selected_snapshots]
+
+
+def _derive_rank_stability_targets(selected_snapshots) -> torch.Tensor:
+    dense_targets = []
+    for snapshots in selected_snapshots:
+        ranks = _rank_maps(snapshots)
+        target = torch.zeros(len(MOVE_VOCAB), dtype=torch.float32)
+        tracked_moves = set().union(*[set(rank_map) for rank_map in ranks])
+        for move in tracked_moves:
+            first_rank = ranks[0].get(move, len(MOVE_VOCAB))
+            final_rank = ranks[-1].get(move, len(MOVE_VOCAB))
+            previous_rank = ranks[-2].get(move, len(MOVE_VOCAB)) if len(ranks) > 1 else final_rank
+            target[move_to_index(move)] = float(final_rank == previous_rank and final_rank <= first_rank)
+        dense_targets.append(target)
+    return torch.stack(dense_targets, dim=0)
+
+
+def _derive_improvement_targets(selected_snapshots) -> torch.Tensor:
+    dense_targets = []
+    for snapshots in selected_snapshots:
+        ranks = _rank_maps(snapshots)
+        target = torch.zeros(len(MOVE_VOCAB), dtype=torch.float32)
+        tracked_moves = set().union(*[set(rank_map) for rank_map in ranks])
+        for move in tracked_moves:
+            first_rank = ranks[0].get(move, len(MOVE_VOCAB))
+            best_later_rank = min(rank_map.get(move, len(MOVE_VOCAB)) for rank_map in ranks[1:])
+            target[move_to_index(move)] = float(best_later_rank < first_rank)
+        dense_targets.append(target)
+    return torch.stack(dense_targets, dim=0)
+
+
 def build_search_trace_batch(records: list[SearchTraceRecord], num_recurrent_steps: int) -> SearchTraceBatch:
     if not records:
         raise ValueError("build_search_trace_batch requires at least one record")
@@ -91,6 +128,8 @@ def build_search_trace_batch(records: list[SearchTraceRecord], num_recurrent_ste
         board=board,
         policy_targets=step_policy_targets[-1],
         step_policy_targets=torch.stack(step_policy_targets, dim=0),
+        rank_stability_targets=_derive_rank_stability_targets(selected_snapshots),
+        improvement_targets=_derive_improvement_targets(selected_snapshots),
         wdl_targets=torch.tensor([record.wdl for record in records], dtype=torch.float32),
         move_quality_targets=torch.tensor([record.move_quality for record in records], dtype=torch.float32),
         collapse_targets=torch.tensor([record.collapse for record in records], dtype=torch.float32),

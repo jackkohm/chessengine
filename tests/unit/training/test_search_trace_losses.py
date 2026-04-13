@@ -7,6 +7,10 @@ from neuralchessengine.training.search_trace import recurrent_policy_loss, searc
 
 
 def test_search_trace_total_loss_is_finite_and_reports_component_sum() -> None:
+    logits = torch.tensor([[2.0, -1.0, 0.5]], dtype=torch.float32)
+    targets = torch.tensor([[1.0, 0.0, 1.0]], dtype=torch.float32)
+    legal = torch.tensor([[True, False, True]])
+
     outputs = SimpleNamespace(
         policy_logits=torch.tensor([[2.0, 0.0, float("-inf")]], dtype=torch.float32),
         step_policy_logits=torch.tensor(
@@ -17,6 +21,8 @@ def test_search_trace_total_loss_is_finite_and_reports_component_sum() -> None:
             ],
             dtype=torch.float32,
         ),
+        rank_stability_logits=logits,
+        improvement_logits=logits,
         wdl_logits=torch.tensor([[0.2, -0.1, 0.0]], dtype=torch.float32),
         move_quality_logits=torch.tensor([[0.1, 0.9]], dtype=torch.float32),
         collapse_logits=torch.tensor([[0.6, -0.6]], dtype=torch.float32),
@@ -24,6 +30,7 @@ def test_search_trace_total_loss_is_finite_and_reports_component_sum() -> None:
         halting_logits=torch.tensor([0.1], dtype=torch.float32),
     )
     batch = SimpleNamespace(
+        board=SimpleNamespace(legal_move_mask=legal),
         policy_targets=torch.tensor([[1.0, 0.0, 0.0]], dtype=torch.float32),
         step_policy_targets=torch.tensor(
             [
@@ -33,6 +40,8 @@ def test_search_trace_total_loss_is_finite_and_reports_component_sum() -> None:
             ],
             dtype=torch.float32,
         ),
+        rank_stability_targets=targets,
+        improvement_targets=targets,
         wdl_targets=torch.tensor([[0.7, 0.2, 0.1]], dtype=torch.float32),
         move_quality_targets=torch.tensor([[0.0, 1.0]], dtype=torch.float32),
         collapse_targets=torch.tensor([[1.0, 0.0]], dtype=torch.float32),
@@ -52,6 +61,8 @@ def test_search_trace_total_loss_is_finite_and_reports_component_sum() -> None:
     component_sum = (
         metrics["policy_loss"]
         + metrics["step_policy_loss"]
+        + metrics["rank_stability_loss"]
+        + metrics["improvement_loss"]
         + metrics["wdl_loss"]
         + metrics["move_quality_loss"]
         + metrics["collapse_loss"]

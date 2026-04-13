@@ -10,6 +10,8 @@ from neuralchessengine.model.transformer import TransformerTrunk
 @dataclass(frozen=True)
 class PlannerOutputs:
     policy_logits: torch.Tensor
+    rank_stability_logits: torch.Tensor
+    improvement_logits: torch.Tensor
     wdl_logits: torch.Tensor
     move_quality_logits: torch.Tensor
     collapse_logits: torch.Tensor
@@ -21,6 +23,8 @@ class OutputHeads(nn.Module):
     def __init__(self, config) -> None:
         super().__init__()
         self.policy_head = nn.Linear(config.d_model, config.move_vocab_size)
+        self.rank_stability_head = nn.Linear(config.d_model, config.move_vocab_size)
+        self.improvement_head = nn.Linear(config.d_model, config.move_vocab_size)
         self.wdl_head = nn.Linear(config.d_model, 3)
         self.move_quality_head = nn.Linear(config.d_model, config.move_quality_bins)
         self.collapse_head = nn.Linear(config.d_model, config.collapse_bins)
@@ -37,6 +41,8 @@ class OutputHeads(nn.Module):
         masked_policy = raw_policy.masked_fill(~legal_move_mask, float("-inf"))
         return PlannerOutputs(
             policy_logits=masked_policy,
+            rank_stability_logits=self.rank_stability_head(pooled),
+            improvement_logits=self.improvement_head(pooled),
             wdl_logits=self.wdl_head(pooled),
             move_quality_logits=self.move_quality_head(pooled),
             collapse_logits=self.collapse_head(pooled),
