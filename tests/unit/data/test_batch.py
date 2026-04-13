@@ -1,6 +1,6 @@
 import torch
 
-from neuralchessengine.board.move_vocab import MOVE_VOCAB
+from neuralchessengine.board.move_vocab import MOVE_VOCAB, move_to_index
 from neuralchessengine.data.schema import TraceBatch
 from neuralchessengine.data.synthetic import build_synthetic_trace_batch
 
@@ -15,6 +15,47 @@ def _assert_trace_batches_equal(a: TraceBatch, b: TraceBatch) -> None:
     assert torch.equal(a.collapse_targets, b.collapse_targets)
     assert torch.equal(a.uncertainty_targets, b.uncertainty_targets)
     assert torch.equal(a.halting_targets, b.halting_targets)
+
+
+def test_build_synthetic_trace_batch_golden_batch_size_2() -> None:
+    """Pins `_TRACE_FIXTURES` row order and label payloads for batch_size=2."""
+    batch = build_synthetic_trace_batch(batch_size=2)
+
+    assert int(batch.policy_targets[0].argmax().item()) == move_to_index("c7c5")
+    assert int(batch.policy_targets[1].argmax().item()) == move_to_index("g2g3")
+
+    expected_wdl = torch.tensor(
+        [
+            [0.33, 0.34, 0.33],
+            [0.10, 0.80, 0.10],
+        ],
+        dtype=torch.float32,
+    )
+    assert torch.equal(batch.wdl_targets, expected_wdl)
+
+    expected_move_quality = torch.tensor(
+        [
+            [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        ],
+        dtype=torch.float32,
+    )
+    assert torch.equal(batch.move_quality_targets, expected_move_quality)
+
+    expected_collapse = torch.tensor(
+        [
+            [0.0, 1.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0, 0.0],
+        ],
+        dtype=torch.float32,
+    )
+    assert torch.equal(batch.collapse_targets, expected_collapse)
+
+    expected_uncertainty = torch.tensor([0.35, 0.05], dtype=torch.float32)
+    assert torch.equal(batch.uncertainty_targets, expected_uncertainty)
+
+    expected_halting = torch.tensor([0.0, 1.0], dtype=torch.float32)
+    assert torch.equal(batch.halting_targets, expected_halting)
 
 
 def test_synthetic_trace_batch_matches_model_contract() -> None:
