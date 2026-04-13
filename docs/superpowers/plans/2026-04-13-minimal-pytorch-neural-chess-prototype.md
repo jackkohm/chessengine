@@ -1034,7 +1034,8 @@ import torch.nn.functional as F
 
 def soft_cross_entropy(logits: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
     log_probs = F.log_softmax(logits, dim=-1)
-    return -(targets * log_probs).sum(dim=-1).mean()
+    safe_log_probs = log_probs.masked_fill(targets == 0, 0.0)
+    return -(targets * safe_log_probs).sum(dim=-1).mean()
 
 
 def total_loss(outputs, batch):
