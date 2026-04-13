@@ -27,6 +27,10 @@ def move_to_index(uci: str) -> int:
     return MOVE_TO_INDEX[uci]
 
 
+def index_to_move(index: int) -> str:
+    return MOVE_VOCAB[index]
+
+
 def legal_move_mask(board: chess.Board) -> np.ndarray:
     mask = np.zeros(len(MOVE_VOCAB), dtype=np.bool_)
     for move in board.legal_moves:
