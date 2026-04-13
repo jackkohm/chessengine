@@ -92,6 +92,8 @@ Expected: PASS.
 - [ ] **Step 1: Write the failing branch-target and branch-shape tests**
 
 ```python
+import pytest
+
 from pathlib import Path
 
 from neuralchessengine.board.move_vocab import move_to_index
@@ -107,10 +109,13 @@ def test_search_trace_batch_builds_branch_targets() -> None:
     assert batch.branch_move_targets.shape[:2] == (2, 2)
     assert batch.branch_hazard_targets.shape == (2, 2)
     assert int(batch.branch_move_targets[0, 0].argmax().item()) == move_to_index("c7c5")
-    assert float(batch.branch_hazard_targets[1, 1]) == 0.55
+    assert int(batch.branch_move_targets[1, 1].argmax().item()) == move_to_index("g2g4")
+    assert float(batch.branch_hazard_targets[1, 1]) == pytest.approx(0.55)
 ```
 
 ```python
+import torch
+
 from neuralchessengine.config import ModelConfig
 from neuralchessengine.data.synthetic import build_synthetic_trace_batch
 from neuralchessengine.model.recurrent import RecurrentPlanner
@@ -124,6 +129,17 @@ def test_recurrent_planner_emits_branch_logits() -> None:
 
     assert outputs.branch_move_logits.shape == (2, 2, board.legal_move_mask.shape[1])
     assert outputs.branch_hazard_logits.shape == (2, 2)
+
+
+def test_branch_move_logits_are_finite_only_on_legal_moves() -> None:
+    board = build_synthetic_trace_batch(batch_size=2).board
+    model = RecurrentPlanner(ModelConfig(num_recurrent_steps=3, num_branches=2))
+
+    outputs = model(board)
+
+    expanded_legal = board.legal_move_mask.unsqueeze(1).expand(-1, outputs.branch_move_logits.shape[1], -1)
+    assert torch.isfinite(outputs.branch_move_logits[expanded_legal]).all()
+    assert torch.isneginf(outputs.branch_move_logits[~expanded_legal]).all()
 ```
 
 - [ ] **Step 2: Run the tests to verify they fail**
@@ -166,9 +182,14 @@ def _branch_targets(records: list[SearchTraceRecord], num_branches: int):
     for record in records:
         if len(record.branches) < num_branches:
             raise ValueError("every search trace record must provide enough branch targets")
-        move_indices = [move_to_index(branch.move) for branch in record.branches[:num_branches]]
+        legal_moves = {move.uci() for move in chess.Board(record.fen).legal_moves}
+        selected_branches = record.branches[:num_branches]
+        for branch in selected_branches:
+            if branch.move not in legal_moves:
+                raise ValueError(f"branch move {branch.move} is illegal for trace position {record.fen}")
+        move_indices = [move_to_index(branch.move) for branch in selected_branches]
         move_targets.append(F.one_hot(torch.tensor(move_indices), num_classes=len(MOVE_VOCAB)).to(torch.float32))
-        hazard_targets.append(torch.tensor([branch.hazard for branch in record.branches[:num_branches]], dtype=torch.float32))
+        hazard_targets.append(torch.tensor([branch.hazard for branch in selected_branches], dtype=torch.float32))
     return torch.stack(move_targets, dim=0), torch.stack(hazard_targets, dim=0)
 ```
 
@@ -217,6 +238,7 @@ Expected: PASS.
 from types import SimpleNamespace
 
 import torch
+import torch.nn.functional as F
 
 from neuralchessengine.training.search_trace import branch_move_loss, search_trace_total_loss
 
@@ -234,6 +256,7 @@ def test_search_trace_total_loss_reports_branch_components() -> None:
     hazard_targets = torch.tensor([[0.1, 0.6]], dtype=torch.float32)
 
     branch_loss = branch_move_loss(branch_logits, branch_targets)
+    expected_hazard = F.mse_loss(hazard_logits, hazard_targets)
 
     outputs = SimpleNamespace(
         policy_logits=torch.tensor([[2.0, 0.0, float("-inf")]], dtype=torch.float32),
@@ -268,8 +291,8 @@ def test_search_trace_total_loss_reports_branch_components() -> None:
 
     assert torch.isfinite(branch_loss)
     assert torch.isfinite(loss)
-    assert "branch_move_loss" in metrics
-    assert "branch_hazard_loss" in metrics
+    assert torch.allclose(metrics["branch_move_loss"], branch_loss.detach())
+    assert torch.allclose(metrics["branch_hazard_loss"], expected_hazard.detach())
 ```
 
 - [ ] **Step 2: Run the test to verify it fails**
@@ -314,17 +337,24 @@ def search_trace_total_loss(outputs, batch):
 ```
 
 ```python
+import math
+
+
 def test_trace_distillation_runs_one_step_on_fixture() -> None:
     from neuralchessengine.training.distill_step import run_trace_distill
 
     metrics = run_trace_distill(num_steps=1)
 
-    assert metrics["loss"] > 0.0
-    assert metrics["step_policy_loss"] > 0.0
-    assert metrics["rank_stability_loss"] > 0.0
-    assert metrics["improvement_loss"] > 0.0
-    assert metrics["branch_move_loss"] > 0.0
-    assert metrics["branch_hazard_loss"] > 0.0
+    for key in (
+        "loss",
+        "step_policy_loss",
+        "rank_stability_loss",
+        "improvement_loss",
+        "branch_move_loss",
+        "branch_hazard_loss",
+    ):
+        assert math.isfinite(metrics[key])
+        assert metrics[key] > 0.0
 ```
 
 - [ ] **Step 4: Run the final verification commands**

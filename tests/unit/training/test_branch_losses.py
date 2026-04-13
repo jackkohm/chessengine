@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 import torch
+import torch.nn.functional as F
 
 from neuralchessengine.training.search_trace import branch_move_loss, search_trace_total_loss
 
@@ -18,6 +19,7 @@ def test_search_trace_total_loss_reports_branch_components() -> None:
     hazard_targets = torch.tensor([[0.1, 0.6]], dtype=torch.float32)
 
     branch_loss = branch_move_loss(branch_logits, branch_targets)
+    expected_hazard = F.mse_loss(hazard_logits, hazard_targets)
 
     outputs = SimpleNamespace(
         policy_logits=torch.tensor([[2.0, 0.0, float("-inf")]], dtype=torch.float32),
@@ -58,5 +60,5 @@ def test_search_trace_total_loss_reports_branch_components() -> None:
 
     assert torch.isfinite(branch_loss)
     assert torch.isfinite(loss)
-    assert "branch_move_loss" in metrics
-    assert "branch_hazard_loss" in metrics
+    assert torch.allclose(metrics["branch_move_loss"], branch_loss.detach())
+    assert torch.allclose(metrics["branch_hazard_loss"], expected_hazard.detach())

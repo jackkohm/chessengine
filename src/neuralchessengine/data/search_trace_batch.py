@@ -1,3 +1,4 @@
+import chess
 from dataclasses import dataclass
 
 import torch
@@ -133,9 +134,14 @@ def _branch_targets(records: list[SearchTraceRecord], num_branches: int):
     for record in records:
         if len(record.branches) < num_branches:
             raise ValueError("every search trace record must provide enough branch targets")
-        move_indices = [move_to_index(branch.move) for branch in record.branches[:num_branches]]
+        legal_moves = {move.uci() for move in chess.Board(record.fen).legal_moves}
+        selected_branches = record.branches[:num_branches]
+        for branch in selected_branches:
+            if branch.move not in legal_moves:
+                raise ValueError(f"branch move {branch.move} is illegal for trace position {record.fen}")
+        move_indices = [move_to_index(branch.move) for branch in selected_branches]
         move_targets.append(F.one_hot(torch.tensor(move_indices), num_classes=len(MOVE_VOCAB)).to(torch.float32))
-        hazard_targets.append(torch.tensor([branch.hazard for branch in record.branches[:num_branches]], dtype=torch.float32))
+        hazard_targets.append(torch.tensor([branch.hazard for branch in selected_branches], dtype=torch.float32))
     return torch.stack(move_targets, dim=0), torch.stack(hazard_targets, dim=0)
 
 
