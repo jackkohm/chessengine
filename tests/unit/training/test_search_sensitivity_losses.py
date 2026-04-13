@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 import torch
+import torch.nn.functional as F
 
 from neuralchessengine.training.search_trace import masked_binary_logits_loss, search_trace_total_loss
 
@@ -8,9 +9,14 @@ from neuralchessengine.training.search_trace import masked_binary_logits_loss, s
 def test_search_trace_total_loss_reports_search_sensitivity_components() -> None:
     logits = torch.tensor([[2.0, -1.0, 0.5]], dtype=torch.float32)
     targets = torch.tensor([[1.0, 0.0, 1.0]], dtype=torch.float32)
-    legal = torch.tensor([[True, False, True]])
+    legal = torch.tensor([[True, True, True]])
+    supervision = torch.tensor([[True, False, True]])
 
-    masked = masked_binary_logits_loss(logits, targets, legal)
+    masked = masked_binary_logits_loss(logits, targets, legal, supervision)
+    expected_masked = F.binary_cross_entropy_with_logits(
+        torch.tensor([2.0, 0.5], dtype=torch.float32),
+        torch.tensor([1.0, 1.0], dtype=torch.float32),
+    )
 
     outputs = SimpleNamespace(
         policy_logits=torch.tensor([[2.0, 0.0, float("-inf")]], dtype=torch.float32),
@@ -28,6 +34,7 @@ def test_search_trace_total_loss_reports_search_sensitivity_components() -> None
     )
     batch = SimpleNamespace(
         board=SimpleNamespace(legal_move_mask=legal),
+        search_sensitivity_mask=supervision,
         policy_targets=torch.tensor([[1.0, 0.0, 0.0]], dtype=torch.float32),
         step_policy_targets=torch.tensor(
             [[[1.0, 0.0, 0.0]], [[1.0, 0.0, 0.0]]],
@@ -46,5 +53,6 @@ def test_search_trace_total_loss_reports_search_sensitivity_components() -> None
 
     assert torch.isfinite(masked)
     assert torch.isfinite(loss)
+    assert torch.allclose(masked, expected_masked)
     assert "rank_stability_loss" in metrics
     assert "improvement_loss" in metrics

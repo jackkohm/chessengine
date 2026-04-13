@@ -14,6 +14,7 @@ class SearchTraceBatch:
     board: BoardBatch
     policy_targets: torch.Tensor
     step_policy_targets: torch.Tensor
+    search_sensitivity_mask: torch.Tensor
     rank_stability_targets: torch.Tensor
     improvement_targets: torch.Tensor
     wdl_targets: torch.Tensor
@@ -27,6 +28,7 @@ class SearchTraceBatch:
             board=self.board.to(device),
             policy_targets=self.policy_targets.to(device),
             step_policy_targets=self.step_policy_targets.to(device),
+            search_sensitivity_mask=self.search_sensitivity_mask.to(device),
             rank_stability_targets=self.rank_stability_targets.to(device),
             improvement_targets=self.improvement_targets.to(device),
             wdl_targets=self.wdl_targets.to(device),
@@ -110,9 +112,22 @@ def _derive_improvement_targets(selected_snapshots) -> torch.Tensor:
     return torch.stack(dense_targets, dim=0)
 
 
+def _derive_search_sensitivity_mask(selected_snapshots) -> torch.Tensor:
+    dense_masks = []
+    for snapshots in selected_snapshots:
+        mask = torch.zeros(len(MOVE_VOCAB), dtype=torch.bool)
+        tracked_moves = set().union(*[set(snapshot.ranked_moves) for snapshot in snapshots])
+        for move in tracked_moves:
+            mask[move_to_index(move)] = True
+        dense_masks.append(mask)
+    return torch.stack(dense_masks, dim=0)
+
+
 def build_search_trace_batch(records: list[SearchTraceRecord], num_recurrent_steps: int) -> SearchTraceBatch:
     if not records:
         raise ValueError("build_search_trace_batch requires at least one record")
+    if num_recurrent_steps < 2:
+        raise ValueError("search sensitivity targets require at least two budget snapshots")
     if any(len(record.snapshots) < num_recurrent_steps for record in records):
         raise ValueError("every search trace record must provide enough budget snapshots")
 
@@ -128,6 +143,7 @@ def build_search_trace_batch(records: list[SearchTraceRecord], num_recurrent_ste
         board=board,
         policy_targets=step_policy_targets[-1],
         step_policy_targets=torch.stack(step_policy_targets, dim=0),
+        search_sensitivity_mask=_derive_search_sensitivity_mask(selected_snapshots),
         rank_stability_targets=_derive_rank_stability_targets(selected_snapshots),
         improvement_targets=_derive_improvement_targets(selected_snapshots),
         wdl_targets=torch.tensor([record.wdl for record in records], dtype=torch.float32),

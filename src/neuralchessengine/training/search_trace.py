@@ -8,9 +8,13 @@ def masked_binary_logits_loss(
     logits: torch.Tensor,
     targets: torch.Tensor,
     legal_move_mask: torch.Tensor,
+    supervision_mask: torch.Tensor,
 ) -> torch.Tensor:
-    legal_logits = logits[legal_move_mask]
-    legal_targets = targets[legal_move_mask]
+    active_mask = legal_move_mask & supervision_mask
+    legal_logits = logits[active_mask]
+    legal_targets = targets[active_mask]
+    if legal_logits.numel() == 0:
+        raise ValueError("masked_binary_logits_loss requires at least one supervised legal move")
     return F.binary_cross_entropy_with_logits(legal_logits, legal_targets)
 
 
@@ -31,11 +35,13 @@ def search_trace_total_loss(outputs, batch):
         outputs.rank_stability_logits,
         batch.rank_stability_targets,
         batch.board.legal_move_mask,
+        batch.search_sensitivity_mask,
     )
     improvement = masked_binary_logits_loss(
         outputs.improvement_logits,
         batch.improvement_targets,
         batch.board.legal_move_mask,
+        batch.search_sensitivity_mask,
     )
     wdl = soft_cross_entropy(outputs.wdl_logits, batch.wdl_targets)
     move_quality = soft_cross_entropy(outputs.move_quality_logits, batch.move_quality_targets)

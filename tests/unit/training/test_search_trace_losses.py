@@ -31,6 +31,7 @@ def test_search_trace_total_loss_is_finite_and_reports_component_sum() -> None:
     )
     batch = SimpleNamespace(
         board=SimpleNamespace(legal_move_mask=legal),
+        search_sensitivity_mask=legal,
         policy_targets=torch.tensor([[1.0, 0.0, 0.0]], dtype=torch.float32),
         step_policy_targets=torch.tensor(
             [
