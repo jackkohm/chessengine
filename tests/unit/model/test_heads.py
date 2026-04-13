@@ -46,5 +46,5 @@ def test_terminal_position_raises_clear_error() -> None:
         global_features=torch.zeros(1, 8, dtype=torch.float32),
         legal_move_mask=torch.zeros(1, len(MOVE_VOCAB), dtype=torch.bool),
     )
-    with pytest.raises(ValueError, match="at least one legal move"):
+    with pytest.raises(ValueError, match="Policy head requires"):
         model(board)

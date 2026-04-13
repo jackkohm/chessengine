@@ -592,7 +592,7 @@ git commit -m "feat: add synthetic trace batches"
 **Contract (baseline planner):**
 
 - **Position:** The trunk is permutation-invariant unless each of the 65 sequence positions (global + 64 squares in fixed `chess.SQUARES` order) carries **explicit learned position embeddings** added to token embeddings. Piece identity alone is not sufficient.
-- **Terminal positions:** If a batch row has **no legal moves**, the planner **must not** return an all-`-inf` policy row (which yields `NaN` under softmax). Callers must filter terminal lines or handle them elsewhere; `BaselinePlanner.forward` **raises `ValueError`** with a clear message when any row has an all-false `legal_move_mask`.
+- **Terminal positions:** If a batch row has **no legal moves**, the planner **must not** return an all-`-inf` policy row (which yields `NaN` under softmax). Callers must filter terminal lines or handle them elsewhere; `OutputHeads.forward` **raises `ValueError`** with a clear message when any row has an all-false `legal_move_mask`.
 - **Tests:** Besides output shapes, unit tests should assert (1) finite policy logits on legal moves, (2) that zeroing the position table changes the embedder output (guards the position path), and (3) the terminal-position error.
 
 **Files:**
@@ -653,7 +653,7 @@ def test_terminal_position_raises_clear_error() -> None:
         global_features=torch.zeros(1, 8, dtype=torch.float32),
         legal_move_mask=torch.zeros(1, len(MOVE_VOCAB), dtype=torch.bool),
     )
-    with pytest.raises(ValueError, match="at least one legal move"):
+    with pytest.raises(ValueError, match="Policy head requires"):
         model(board)
 ```
 
@@ -762,7 +762,7 @@ class OutputHeads(nn.Module):
     def forward(self, pooled, legal_move_mask) -> PlannerOutputs:
         if not legal_move_mask.any(dim=-1).all():
             raise ValueError(
-                "BaselinePlanner requires at least one legal move in every batch row; "
+                "Policy head requires at least one legal move in every batch row; "
                 "terminal or zero-move positions must be filtered or handled before forward."
             )
         raw_policy = self.policy_head(pooled)
@@ -871,7 +871,7 @@ class OutputHeads(nn.Module):
     def forward(self, pooled, legal_move_mask) -> PlannerOutputs:
         if not legal_move_mask.any(dim=-1).all():
             raise ValueError(
-                "BaselinePlanner requires at least one legal move in every batch row; "
+                "Policy head requires at least one legal move in every batch row; "
                 "terminal or zero-move positions must be filtered or handled before forward."
             )
         raw_policy = self.policy_head(pooled)

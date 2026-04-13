@@ -26,7 +26,7 @@ class OutputHeads(nn.Module):
     def forward(self, pooled, legal_move_mask) -> PlannerOutputs:
         if not legal_move_mask.any(dim=-1).all():
             raise ValueError(
-                "BaselinePlanner requires at least one legal move in every batch row; "
+                "Policy head requires at least one legal move in every batch row; "
                 "terminal or zero-move positions must be filtered or handled before forward."
             )
         raw_policy = self.policy_head(pooled)
