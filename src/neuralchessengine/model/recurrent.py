@@ -1,0 +1,60 @@
+from dataclasses import dataclass
+
+import torch
+from torch import nn
+
+from neuralchessengine.model.embeddings import SquareTokenEmbedder
+from neuralchessengine.model.heads import OutputHeads
+from neuralchessengine.model.transformer import TransformerTrunk
+
+
+@dataclass(frozen=True)
+class RecurrentOutputs:
+    policy_logits: torch.Tensor
+    wdl_logits: torch.Tensor
+    move_quality_logits: torch.Tensor
+    collapse_logits: torch.Tensor
+    uncertainty: torch.Tensor
+    halting_logits: torch.Tensor
+    step_policy_logits: torch.Tensor
+    step_halting_logits: torch.Tensor
+
+
+class PlannerStep(nn.Module):
+    def __init__(self, config) -> None:
+        super().__init__()
+        self.trunk = TransformerTrunk(config)
+        self.heads = OutputHeads(config)
+
+    def forward(self, latent: torch.Tensor, legal_move_mask: torch.Tensor):
+        encoded = self.trunk(latent)
+        pooled = encoded[:, 0]
+        outputs = self.heads(pooled, legal_move_mask)
+        return latent + encoded, outputs
+
+
+class RecurrentPlanner(nn.Module):
+    def __init__(self, config) -> None:
+        super().__init__()
+        self.num_recurrent_steps = config.num_recurrent_steps
+        self.embedder = SquareTokenEmbedder(config)
+        self.step = PlannerStep(config)
+
+    def forward(self, board) -> RecurrentOutputs:
+        latent = self.embedder(board)
+        step_outputs = []
+        for _ in range(self.num_recurrent_steps):
+            latent, outputs = self.step(latent, board.legal_move_mask)
+            step_outputs.append(outputs)
+
+        last = step_outputs[-1]
+        return RecurrentOutputs(
+            policy_logits=last.policy_logits,
+            wdl_logits=last.wdl_logits,
+            move_quality_logits=last.move_quality_logits,
+            collapse_logits=last.collapse_logits,
+            uncertainty=last.uncertainty,
+            halting_logits=last.halting_logits,
+            step_policy_logits=torch.stack([output.policy_logits for output in step_outputs], dim=0),
+            step_halting_logits=torch.stack([output.halting_logits for output in step_outputs], dim=0),
+        )

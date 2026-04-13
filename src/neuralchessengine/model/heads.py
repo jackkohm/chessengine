@@ -13,6 +13,8 @@ class PlannerOutputs:
     wdl_logits: torch.Tensor
     move_quality_logits: torch.Tensor
     collapse_logits: torch.Tensor
+    uncertainty: torch.Tensor
+    halting_logits: torch.Tensor
 
 
 class OutputHeads(nn.Module):
@@ -22,6 +24,8 @@ class OutputHeads(nn.Module):
         self.wdl_head = nn.Linear(config.d_model, 3)
         self.move_quality_head = nn.Linear(config.d_model, config.move_quality_bins)
         self.collapse_head = nn.Linear(config.d_model, config.collapse_bins)
+        self.uncertainty_head = nn.Linear(config.d_model, 1)
+        self.halting_head = nn.Linear(config.d_model, 1)
 
     def forward(self, pooled, legal_move_mask) -> PlannerOutputs:
         if not legal_move_mask.any(dim=-1).all():
@@ -36,6 +40,8 @@ class OutputHeads(nn.Module):
             wdl_logits=self.wdl_head(pooled),
             move_quality_logits=self.move_quality_head(pooled),
             collapse_logits=self.collapse_head(pooled),
+            uncertainty=torch.nn.functional.softplus(self.uncertainty_head(pooled)).squeeze(-1),
+            halting_logits=self.halting_head(pooled).squeeze(-1),
         )
 
 
