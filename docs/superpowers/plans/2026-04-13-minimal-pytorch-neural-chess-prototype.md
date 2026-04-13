@@ -818,7 +818,7 @@ import torch
 
 from neuralchessengine.config import ModelConfig
 from neuralchessengine.data.synthetic import build_synthetic_trace_batch
-from neuralchessengine.model.recurrent import RecurrentPlanner
+from neuralchessengine.model.recurrent import PlannerStep, RecurrentPlanner
 
 
 def test_recurrent_planner_returns_per_step_policy_and_halting_traces() -> None:
@@ -836,6 +836,9 @@ def test_recurrent_planner_returns_per_step_policy_and_halting_traces() -> None:
     repeated_legal_mask = batch.legal_move_mask.unsqueeze(0).expand_as(outputs.step_policy_logits)
     assert torch.isfinite(outputs.step_policy_logits[repeated_legal_mask]).all()
     assert torch.isneginf(outputs.step_policy_logits[~repeated_legal_mask]).all()
+    assert sum(isinstance(module, PlannerStep) for module in model.modules()) == 1
+    assert not torch.allclose(outputs.step_policy_logits[0], outputs.step_policy_logits[-1])
+    assert not torch.allclose(outputs.step_halting_logits[0], outputs.step_halting_logits[-1])
 ```
 
 - [ ] **Step 2: Run the test to verify it fails**
