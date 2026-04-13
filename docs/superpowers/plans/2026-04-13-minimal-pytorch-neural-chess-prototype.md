@@ -58,7 +58,7 @@ Do not start Plans B-D until Plan A is green and benchmarked.
 - `tests/smoke/test_torch_cuda.py` - hard gate that the project is running on CUDA
 - `tests/unit/board/test_encoding.py` - board encoding and move mask tests
 - `tests/unit/data/test_batch.py` - synthetic trace batching tests
-- `tests/unit/model/test_heads.py` - baseline model output-shape tests
+- `tests/unit/model/test_heads.py` - baseline planner shapes, finite policy on legal moves, position-embedding regression, terminal `ValueError`
 - `tests/unit/model/test_recurrent.py` - recurrent loop and halting tests
 - `tests/unit/training/test_train_step.py` - training-step tests
 - `tests/integration/test_smoke_train.py` - end-to-end synthetic training smoke test
@@ -589,6 +589,12 @@ git commit -m "feat: add synthetic trace batches"
 
 ### Task 4: Build The Baseline Transformer And Distributional Heads
 
+**Contract (baseline planner):**
+
+- **Position:** The trunk is permutation-invariant unless each of the 65 sequence positions (global + 64 squares in fixed `chess.SQUARES` order) carries **explicit learned position embeddings** added to token embeddings. Piece identity alone is not sufficient.
+- **Terminal positions:** If a batch row has **no legal moves**, the planner **must not** return an all-`-inf` policy row (which yields `NaN` under softmax). Callers must filter terminal lines or handle them elsewhere; `BaselinePlanner.forward` **raises `ValueError`** with a clear message when any row has an all-false `legal_move_mask`.
+- **Tests:** Besides output shapes, unit tests should assert (1) finite policy logits on legal moves, (2) that zeroing the position table changes the embedder output (guards the position path), and (3) the terminal-position error.
+
 **Files:**
 - Create: `src/neuralchessengine/config.py`
 - Create: `src/neuralchessengine/model/__init__.py`
@@ -600,8 +606,11 @@ git commit -m "feat: add synthetic trace batches"
 - [ ] **Step 1: Write the failing baseline-model test**
 
 ```python
+import pytest
 import torch
 
+from neuralchessengine.board.move_vocab import MOVE_VOCAB
+from neuralchessengine.board.state import BoardBatch
 from neuralchessengine.config import ModelConfig
 from neuralchessengine.data.synthetic import build_synthetic_trace_batch
 from neuralchessengine.model.heads import BaselinePlanner
@@ -616,6 +625,36 @@ def test_baseline_model_emits_policy_and_distributional_values() -> None:
     assert outputs.wdl_logits.shape == (2, 3)
     assert outputs.move_quality_logits.shape == (2, 8)
     assert outputs.collapse_logits.shape == (2, 4)
+
+
+def test_policy_logits_finite_on_legal_moves() -> None:
+    batch = build_synthetic_trace_batch(batch_size=2).board
+    model = BaselinePlanner(ModelConfig())
+    outputs = model(batch)
+    assert torch.isfinite(outputs.policy_logits[batch.legal_move_mask]).all()
+
+
+def test_learned_position_embedding_changes_token_sequence() -> None:
+    batch = build_synthetic_trace_batch(batch_size=1).board
+    model = BaselinePlanner(ModelConfig())
+    with torch.no_grad():
+        full = model.embedder(batch)
+        saved = model.embedder.position_embed.weight.clone()
+        model.embedder.position_embed.weight.zero_()
+        no_pos = model.embedder(batch)
+        model.embedder.position_embed.weight.copy_(saved)
+    assert not torch.allclose(full, no_pos)
+
+
+def test_terminal_position_raises_clear_error() -> None:
+    model = BaselinePlanner(ModelConfig())
+    board = BoardBatch(
+        square_tokens=torch.zeros(1, 64, dtype=torch.long),
+        global_features=torch.zeros(1, 8, dtype=torch.float32),
+        legal_move_mask=torch.zeros(1, len(MOVE_VOCAB), dtype=torch.bool),
+    )
+    with pytest.raises(ValueError, match="at least one legal move"):
+        model(board)
 ```
 
 - [ ] **Step 2: Run the test to verify it fails**
@@ -635,6 +674,8 @@ from neuralchessengine.board.move_vocab import MOVE_VOCAB
 @dataclass(frozen=True)
 class ModelConfig:
     move_vocab_size: int = len(MOVE_VOCAB)
+    # One global token plus 64 board squares (fixed square order).
+    seq_len: int = 65
     global_feature_dim: int = 8
     d_model: int = 256
     num_heads: int = 8
@@ -656,11 +697,17 @@ class SquareTokenEmbedder(nn.Module):
         super().__init__()
         self.square_embed = nn.Embedding(13, config.d_model)
         self.global_proj = nn.Linear(config.global_feature_dim, config.d_model)
+        self.position_embed = nn.Embedding(config.seq_len, config.d_model)
 
     def forward(self, board) -> torch.Tensor:
         square_emb = self.square_embed(board.square_tokens)
         global_token = self.global_proj(board.global_features).unsqueeze(1)
-        return torch.cat([global_token, square_emb], dim=1)
+        tokens = torch.cat([global_token, square_emb], dim=1)
+        batch_size, seq_len, _ = tokens.shape
+        positions = torch.arange(seq_len, device=tokens.device, dtype=torch.long).unsqueeze(0).expand(
+            batch_size, -1
+        )
+        return tokens + self.position_embed(positions)
 ```
 
 ```python
@@ -713,6 +760,11 @@ class OutputHeads(nn.Module):
         self.collapse_head = nn.Linear(config.d_model, config.collapse_bins)
 
     def forward(self, pooled, legal_move_mask) -> PlannerOutputs:
+        if not legal_move_mask.any(dim=-1).all():
+            raise ValueError(
+                "BaselinePlanner requires at least one legal move in every batch row; "
+                "terminal or zero-move positions must be filtered or handled before forward."
+            )
         raw_policy = self.policy_head(pooled)
         masked_policy = raw_policy.masked_fill(~legal_move_mask, float("-inf"))
         return PlannerOutputs(
@@ -751,6 +803,8 @@ git commit -m "feat: add baseline transformer planner"
 ```
 
 ### Task 5: Add Shared-Weight Recurrent Planning, Uncertainty, And Halting
+
+**Note:** When extending `OutputHeads`, preserve the Task 4 `legal_move_mask` validation (`ValueError` when any row has no legal moves) before building the masked policy.
 
 **Files:**
 - Modify: `src/neuralchessengine/model/heads.py`
@@ -815,6 +869,11 @@ class OutputHeads(nn.Module):
         self.halting_head = nn.Linear(config.d_model, 1)
 
     def forward(self, pooled, legal_move_mask) -> PlannerOutputs:
+        if not legal_move_mask.any(dim=-1).all():
+            raise ValueError(
+                "BaselinePlanner requires at least one legal move in every batch row; "
+                "terminal or zero-move positions must be filtered or handled before forward."
+            )
         raw_policy = self.policy_head(pooled)
         masked_policy = raw_policy.masked_fill(~legal_move_mask, float("-inf"))
         return PlannerOutputs(

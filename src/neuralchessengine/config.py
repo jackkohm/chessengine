@@ -6,6 +6,8 @@ from neuralchessengine.board.move_vocab import MOVE_VOCAB
 @dataclass(frozen=True)
 class ModelConfig:
     move_vocab_size: int = len(MOVE_VOCAB)
+    # One global token plus 64 board squares (fixed square order).
+    seq_len: int = 65
     global_feature_dim: int = 8
     d_model: int = 256
     num_heads: int = 8

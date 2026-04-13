@@ -24,6 +24,11 @@ class OutputHeads(nn.Module):
         self.collapse_head = nn.Linear(config.d_model, config.collapse_bins)
 
     def forward(self, pooled, legal_move_mask) -> PlannerOutputs:
+        if not legal_move_mask.any(dim=-1).all():
+            raise ValueError(
+                "BaselinePlanner requires at least one legal move in every batch row; "
+                "terminal or zero-move positions must be filtered or handled before forward."
+            )
         raw_policy = self.policy_head(pooled)
         masked_policy = raw_policy.masked_fill(~legal_move_mask, float("-inf"))
         return PlannerOutputs(
