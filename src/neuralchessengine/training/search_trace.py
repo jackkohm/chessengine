@@ -5,9 +5,11 @@ from neuralchessengine.training.losses import soft_cross_entropy
 
 
 def recurrent_policy_loss(step_policy_logits: torch.Tensor, step_policy_targets: torch.Tensor) -> torch.Tensor:
+    if step_policy_logits.shape[0] <= 1:
+        return torch.zeros((), device=step_policy_logits.device, dtype=step_policy_logits.dtype)
     losses = [
         soft_cross_entropy(step_policy_logits[step_idx], step_policy_targets[step_idx])
-        for step_idx in range(step_policy_logits.shape[0])
+        for step_idx in range(step_policy_logits.shape[0] - 1)
     ]
     return torch.stack(losses).mean()
 

@@ -189,22 +189,39 @@ def _one_hot(indices: list[int]) -> torch.Tensor:
     return F.one_hot(torch.tensor(indices, dtype=torch.long), num_classes=len(MOVE_VOCAB)).to(torch.float32)
 
 
-def _derive_uncertainty_targets(records: list[SearchTraceRecord]) -> torch.Tensor:
+def _selected_snapshots(record: SearchTraceRecord, num_recurrent_steps: int):
+    selected = record.snapshots[:num_recurrent_steps]
+    budgets = [snapshot.budget for snapshot in selected]
+    if budgets != sorted(budgets) or len(set(budgets)) != len(budgets):
+        raise ValueError("search trace snapshots must have strictly increasing budgets")
+    return selected
+
+
+def _validate_budget_schedule(records: list[SearchTraceRecord], num_recurrent_steps: int):
+    expected = tuple(snapshot.budget for snapshot in _selected_snapshots(records[0], num_recurrent_steps))
+    for record in records[1:]:
+        current = tuple(snapshot.budget for snapshot in _selected_snapshots(record, num_recurrent_steps))
+        if current != expected:
+            raise ValueError("every search trace record must share the same selected budget schedule")
+    return expected
+
+
+def _derive_uncertainty_targets(selected_snapshots) -> torch.Tensor:
     values = []
-    for record in records:
-        top_moves = [snapshot.ranked_moves[0] for snapshot in record.snapshots]
+    for snapshots in selected_snapshots:
+        top_moves = [snapshot.ranked_moves[0] for snapshot in snapshots]
         changes = sum(previous != current for previous, current in zip(top_moves, top_moves[1:]))
         values.append(changes / max(1, len(top_moves) - 1))
     return torch.tensor(values, dtype=torch.float32)
 
 
-def _derive_halting_targets(records: list[SearchTraceRecord]) -> torch.Tensor:
+def _derive_halting_targets(selected_snapshots) -> torch.Tensor:
     values = []
-    for record in records:
-        if len(record.snapshots) < 2:
+    for snapshots in selected_snapshots:
+        if len(snapshots) < 2:
             values.append(1.0)
         else:
-            values.append(float(record.snapshots[-1].ranked_moves[0] == record.snapshots[-2].ranked_moves[0]))
+            values.append(float(snapshots[-1].ranked_moves[0] == snapshots[-2].ranked_moves[0]))
     return torch.tensor(values, dtype=torch.float32)
 
 
@@ -214,10 +231,12 @@ def build_search_trace_batch(records: list[SearchTraceRecord], num_recurrent_ste
     if any(len(record.snapshots) < num_recurrent_steps for record in records):
         raise ValueError("every search trace record must provide enough budget snapshots")
 
+    _validate_budget_schedule(records, num_recurrent_steps)
+    selected_snapshots = [_selected_snapshots(record, num_recurrent_steps) for record in records]
     board = encode_fens([record.fen for record in records])
     step_policy_targets = []
     for step_idx in range(num_recurrent_steps):
-        indices = [move_to_index(record.snapshots[step_idx].ranked_moves[0]) for record in records]
+        indices = [move_to_index(snapshots[step_idx].ranked_moves[0]) for snapshots in selected_snapshots]
         step_policy_targets.append(_one_hot(indices))
 
     return SearchTraceBatch(
@@ -227,8 +246,8 @@ def build_search_trace_batch(records: list[SearchTraceRecord], num_recurrent_ste
         wdl_targets=torch.tensor([record.wdl for record in records], dtype=torch.float32),
         move_quality_targets=torch.tensor([record.move_quality for record in records], dtype=torch.float32),
         collapse_targets=torch.tensor([record.collapse for record in records], dtype=torch.float32),
-        uncertainty_targets=_derive_uncertainty_targets(records),
-        halting_targets=_derive_halting_targets(records),
+        uncertainty_targets=_derive_uncertainty_targets(selected_snapshots),
+        halting_targets=_derive_halting_targets(selected_snapshots),
     )
 ```
 
@@ -343,9 +362,11 @@ from neuralchessengine.training.losses import soft_cross_entropy
 
 
 def recurrent_policy_loss(step_policy_logits: torch.Tensor, step_policy_targets: torch.Tensor) -> torch.Tensor:
+    if step_policy_logits.shape[0] <= 1:
+        return torch.zeros((), device=step_policy_logits.device, dtype=step_policy_logits.dtype)
     losses = [
         soft_cross_entropy(step_policy_logits[step_idx], step_policy_targets[step_idx])
-        for step_idx in range(step_policy_logits.shape[0])
+        for step_idx in range(step_policy_logits.shape[0] - 1)
     ]
     return torch.stack(losses).mean()
 

@@ -1,3 +1,4 @@
+from neuralchessengine.training.losses import soft_cross_entropy
 from types import SimpleNamespace
 
 import torch
@@ -41,6 +42,12 @@ def test_search_trace_total_loss_is_finite_and_reports_component_sum() -> None:
 
     step_policy = recurrent_policy_loss(outputs.step_policy_logits, batch.step_policy_targets)
     loss, metrics = search_trace_total_loss(outputs, batch)
+    expected_step_policy = torch.stack(
+        [
+            soft_cross_entropy(outputs.step_policy_logits[0], batch.step_policy_targets[0]),
+            soft_cross_entropy(outputs.step_policy_logits[1], batch.step_policy_targets[1]),
+        ]
+    ).mean()
 
     component_sum = (
         metrics["policy_loss"]
@@ -54,5 +61,6 @@ def test_search_trace_total_loss_is_finite_and_reports_component_sum() -> None:
 
     assert torch.isfinite(step_policy)
     assert torch.isfinite(loss)
+    assert torch.allclose(step_policy, expected_step_policy)
     assert torch.allclose(loss.detach(), component_sum)
     assert torch.allclose(metrics["loss"], component_sum)
