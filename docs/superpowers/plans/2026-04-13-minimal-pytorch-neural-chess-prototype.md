@@ -998,12 +998,58 @@ git commit -m "feat: add recurrent planning and halting heads"
 - [ ] **Step 1: Write the failing train-step test**
 
 ```python
+from types import SimpleNamespace
+
+import pytest
 import torch
 
 from neuralchessengine.config import ModelConfig
 from neuralchessengine.data.synthetic import build_synthetic_trace_batch
 from neuralchessengine.model.recurrent import RecurrentPlanner
+from neuralchessengine.training.losses import soft_cross_entropy, total_loss
 from neuralchessengine.training.train_step import build_optimizer, train_step
+
+
+def test_soft_cross_entropy_handles_masked_negative_infinity_logits() -> None:
+    logits = torch.tensor([[0.0, float("-inf"), float("-inf")]], dtype=torch.float32)
+    targets = torch.tensor([[1.0, 0.0, 0.0]], dtype=torch.float32)
+
+    loss = soft_cross_entropy(logits, targets)
+
+    assert torch.isfinite(loss)
+    assert torch.allclose(loss, torch.tensor(0.0))
+
+
+def test_total_loss_equals_sum_of_reported_components() -> None:
+    outputs = SimpleNamespace(
+        policy_logits=torch.tensor([[2.0, 0.0, float("-inf")]], dtype=torch.float32),
+        wdl_logits=torch.tensor([[0.3, -0.2, 0.1]], dtype=torch.float32),
+        move_quality_logits=torch.tensor([[0.1, 0.2]], dtype=torch.float32),
+        collapse_logits=torch.tensor([[0.5, -0.4]], dtype=torch.float32),
+        uncertainty=torch.tensor([0.25], dtype=torch.float32),
+        halting_logits=torch.tensor([0.15], dtype=torch.float32),
+    )
+    batch = SimpleNamespace(
+        policy_targets=torch.tensor([[1.0, 0.0, 0.0]], dtype=torch.float32),
+        wdl_targets=torch.tensor([[0.7, 0.2, 0.1]], dtype=torch.float32),
+        move_quality_targets=torch.tensor([[0.0, 1.0]], dtype=torch.float32),
+        collapse_targets=torch.tensor([[1.0, 0.0]], dtype=torch.float32),
+        uncertainty_targets=torch.tensor([0.5], dtype=torch.float32),
+        halting_targets=torch.tensor([1.0], dtype=torch.float32),
+    )
+
+    loss, metrics = total_loss(outputs, batch)
+    component_sum = (
+        metrics["policy_loss"]
+        + metrics["wdl_loss"]
+        + metrics["move_quality_loss"]
+        + metrics["collapse_loss"]
+        + metrics["uncertainty_loss"]
+        + metrics["halting_loss"]
+    )
+
+    assert torch.allclose(loss.detach(), component_sum)
+    assert torch.allclose(metrics["loss"], component_sum)
 
 
 def test_train_step_returns_finite_loss_and_updates_model() -> None:
@@ -1013,6 +1059,31 @@ def test_train_step_returns_finite_loss_and_updates_model() -> None:
     before = next(model.parameters()).detach().clone()
 
     metrics = train_step(model, optimizer, batch, device=torch.device("cpu"))
+
+    after = next(model.parameters()).detach()
+    assert torch.isfinite(torch.tensor(metrics["loss"]))
+    assert not torch.equal(before, after)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is required for this device contract check")
+def test_train_step_requires_model_to_be_on_target_device() -> None:
+    batch = build_synthetic_trace_batch(batch_size=2)
+    model = RecurrentPlanner(ModelConfig())
+    optimizer = build_optimizer(model, learning_rate=1e-3)
+
+    with pytest.raises(ValueError, match="train_step expected model parameters on cuda"):
+        train_step(model, optimizer, batch, device=torch.device("cuda"))
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is required for this execution path")
+def test_train_step_runs_on_caller_managed_cuda_device() -> None:
+    batch = build_synthetic_trace_batch(batch_size=2)
+    device = torch.device("cuda")
+    model = RecurrentPlanner(ModelConfig()).to(device)
+    optimizer = build_optimizer(model, learning_rate=1e-3)
+    before = next(model.parameters()).detach().clone()
+
+    metrics = train_step(model, optimizer, batch, device=device)
 
     after = next(model.parameters()).detach()
     assert torch.isfinite(torch.tensor(metrics["loss"]))
@@ -1069,6 +1140,18 @@ def build_optimizer(model, learning_rate: float):
 
 def train_step(model, optimizer, batch, device: torch.device):
     model.train()
+    first_param = next(model.parameters(), None)
+    same_type = first_param is None or first_param.device.type == device.type
+    same_index = (
+        first_param is None
+        or device.index is None
+        or first_param.device.index == device.index
+    )
+    if not (same_type and same_index):
+        raise ValueError(
+            f"train_step expected model parameters on {device}, found {first_param.device}. "
+            "Move the model to the target device before building the optimizer."
+        )
     device_batch = batch.to(device)
     optimizer.zero_grad(set_to_none=True)
     outputs = model(device_batch.board)
