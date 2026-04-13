@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import torch
 import torch.nn.functional as F
 
+from neuralchessengine.training.losses import soft_cross_entropy
 from neuralchessengine.training.search_trace import branch_move_loss, search_trace_total_loss
 
 
@@ -19,6 +20,12 @@ def test_search_trace_total_loss_reports_branch_components() -> None:
     hazard_targets = torch.tensor([[0.1, 0.6]], dtype=torch.float32)
 
     branch_loss = branch_move_loss(branch_logits, branch_targets)
+    expected_branch_loss = torch.stack(
+        [
+            soft_cross_entropy(branch_logits[:, 0, :], branch_targets[:, 0, :]),
+            soft_cross_entropy(branch_logits[:, 1, :], branch_targets[:, 1, :]),
+        ]
+    ).mean()
     expected_hazard = F.mse_loss(hazard_logits, hazard_targets)
 
     outputs = SimpleNamespace(
@@ -60,5 +67,6 @@ def test_search_trace_total_loss_reports_branch_components() -> None:
 
     assert torch.isfinite(branch_loss)
     assert torch.isfinite(loss)
-    assert torch.allclose(metrics["branch_move_loss"], branch_loss.detach())
+    assert torch.allclose(branch_loss, expected_branch_loss)
+    assert torch.allclose(metrics["branch_move_loss"], expected_branch_loss.detach())
     assert torch.allclose(metrics["branch_hazard_loss"], expected_hazard.detach())
