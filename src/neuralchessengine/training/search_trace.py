@@ -18,6 +18,14 @@ def masked_binary_logits_loss(
     return F.binary_cross_entropy_with_logits(legal_logits, legal_targets)
 
 
+def branch_move_loss(branch_move_logits: torch.Tensor, branch_move_targets: torch.Tensor) -> torch.Tensor:
+    losses = [
+        soft_cross_entropy(branch_move_logits[:, branch_idx, :], branch_move_targets[:, branch_idx, :])
+        for branch_idx in range(branch_move_logits.shape[1])
+    ]
+    return torch.stack(losses).mean()
+
+
 def recurrent_policy_loss(step_policy_logits: torch.Tensor, step_policy_targets: torch.Tensor) -> torch.Tensor:
     if step_policy_logits.shape[0] <= 1:
         return torch.zeros((), device=step_policy_logits.device, dtype=step_policy_logits.dtype)
@@ -43,18 +51,34 @@ def search_trace_total_loss(outputs, batch):
         batch.board.legal_move_mask,
         batch.search_sensitivity_mask,
     )
+    branch_moves = branch_move_loss(outputs.branch_move_logits, batch.branch_move_targets)
+    branch_hazard = F.mse_loss(outputs.branch_hazard_logits, batch.branch_hazard_targets)
     wdl = soft_cross_entropy(outputs.wdl_logits, batch.wdl_targets)
     move_quality = soft_cross_entropy(outputs.move_quality_logits, batch.move_quality_targets)
     collapse = soft_cross_entropy(outputs.collapse_logits, batch.collapse_targets)
     uncertainty = F.mse_loss(outputs.uncertainty, batch.uncertainty_targets)
     halting = F.binary_cross_entropy_with_logits(outputs.halting_logits, batch.halting_targets)
-    loss = policy + step_policy + rank_stability + improvement + wdl + move_quality + collapse + uncertainty + halting
+    loss = (
+        policy
+        + step_policy
+        + rank_stability
+        + improvement
+        + branch_moves
+        + branch_hazard
+        + wdl
+        + move_quality
+        + collapse
+        + uncertainty
+        + halting
+    )
     return loss, {
         "loss": loss.detach(),
         "policy_loss": policy.detach(),
         "step_policy_loss": step_policy.detach(),
         "rank_stability_loss": rank_stability.detach(),
         "improvement_loss": improvement.detach(),
+        "branch_move_loss": branch_moves.detach(),
+        "branch_hazard_loss": branch_hazard.detach(),
         "wdl_loss": wdl.detach(),
         "move_quality_loss": move_quality.detach(),
         "collapse_loss": collapse.detach(),

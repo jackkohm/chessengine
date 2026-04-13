@@ -13,6 +13,8 @@ class RecurrentOutputs:
     policy_logits: torch.Tensor
     rank_stability_logits: torch.Tensor
     improvement_logits: torch.Tensor
+    branch_move_logits: torch.Tensor
+    branch_hazard_logits: torch.Tensor
     wdl_logits: torch.Tensor
     move_quality_logits: torch.Tensor
     collapse_logits: torch.Tensor
@@ -56,6 +58,8 @@ class RecurrentPlanner(nn.Module):
             policy_logits=last.policy_logits,
             rank_stability_logits=last.rank_stability_logits,
             improvement_logits=last.improvement_logits,
+            branch_move_logits=last.branch_move_logits,
+            branch_hazard_logits=last.branch_hazard_logits,
             wdl_logits=last.wdl_logits,
             move_quality_logits=last.move_quality_logits,
             collapse_logits=last.collapse_logits,

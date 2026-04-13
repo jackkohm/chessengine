@@ -7,3 +7,5 @@ def test_trace_distillation_runs_one_step_on_fixture() -> None:
     assert metrics["step_policy_loss"] > 0.0
     assert metrics["rank_stability_loss"] > 0.0
     assert metrics["improvement_loss"] > 0.0
+    assert metrics["branch_move_loss"] > 0.0
+    assert metrics["branch_hazard_loss"] > 0.0

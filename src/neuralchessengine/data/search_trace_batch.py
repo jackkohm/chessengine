@@ -17,6 +17,8 @@ class SearchTraceBatch:
     search_sensitivity_mask: torch.Tensor
     rank_stability_targets: torch.Tensor
     improvement_targets: torch.Tensor
+    branch_move_targets: torch.Tensor
+    branch_hazard_targets: torch.Tensor
     wdl_targets: torch.Tensor
     move_quality_targets: torch.Tensor
     collapse_targets: torch.Tensor
@@ -31,6 +33,8 @@ class SearchTraceBatch:
             search_sensitivity_mask=self.search_sensitivity_mask.to(device),
             rank_stability_targets=self.rank_stability_targets.to(device),
             improvement_targets=self.improvement_targets.to(device),
+            branch_move_targets=self.branch_move_targets.to(device),
+            branch_hazard_targets=self.branch_hazard_targets.to(device),
             wdl_targets=self.wdl_targets.to(device),
             move_quality_targets=self.move_quality_targets.to(device),
             collapse_targets=self.collapse_targets.to(device),
@@ -123,7 +127,23 @@ def _derive_search_sensitivity_mask(selected_snapshots) -> torch.Tensor:
     return torch.stack(dense_masks, dim=0)
 
 
-def build_search_trace_batch(records: list[SearchTraceRecord], num_recurrent_steps: int) -> SearchTraceBatch:
+def _branch_targets(records: list[SearchTraceRecord], num_branches: int):
+    move_targets = []
+    hazard_targets = []
+    for record in records:
+        if len(record.branches) < num_branches:
+            raise ValueError("every search trace record must provide enough branch targets")
+        move_indices = [move_to_index(branch.move) for branch in record.branches[:num_branches]]
+        move_targets.append(F.one_hot(torch.tensor(move_indices), num_classes=len(MOVE_VOCAB)).to(torch.float32))
+        hazard_targets.append(torch.tensor([branch.hazard for branch in record.branches[:num_branches]], dtype=torch.float32))
+    return torch.stack(move_targets, dim=0), torch.stack(hazard_targets, dim=0)
+
+
+def build_search_trace_batch(
+    records: list[SearchTraceRecord],
+    num_recurrent_steps: int,
+    num_branches: int = 2,
+) -> SearchTraceBatch:
     if not records:
         raise ValueError("build_search_trace_batch requires at least one record")
     if num_recurrent_steps < 2:
@@ -133,6 +153,7 @@ def build_search_trace_batch(records: list[SearchTraceRecord], num_recurrent_ste
 
     _validate_budget_schedule(records, num_recurrent_steps)
     selected_snapshots = [_selected_snapshots(record, num_recurrent_steps) for record in records]
+    branch_move_targets, branch_hazard_targets = _branch_targets(records, num_branches)
     board = encode_fens([record.fen for record in records])
     step_policy_targets = []
     for step_idx in range(num_recurrent_steps):
@@ -146,6 +167,8 @@ def build_search_trace_batch(records: list[SearchTraceRecord], num_recurrent_ste
         search_sensitivity_mask=_derive_search_sensitivity_mask(selected_snapshots),
         rank_stability_targets=_derive_rank_stability_targets(selected_snapshots),
         improvement_targets=_derive_improvement_targets(selected_snapshots),
+        branch_move_targets=branch_move_targets,
+        branch_hazard_targets=branch_hazard_targets,
         wdl_targets=torch.tensor([record.wdl for record in records], dtype=torch.float32),
         move_quality_targets=torch.tensor([record.move_quality for record in records], dtype=torch.float32),
         collapse_targets=torch.tensor([record.collapse for record in records], dtype=torch.float32),

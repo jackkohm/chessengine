@@ -12,6 +12,8 @@ class PlannerOutputs:
     policy_logits: torch.Tensor
     rank_stability_logits: torch.Tensor
     improvement_logits: torch.Tensor
+    branch_move_logits: torch.Tensor
+    branch_hazard_logits: torch.Tensor
     wdl_logits: torch.Tensor
     move_quality_logits: torch.Tensor
     collapse_logits: torch.Tensor
@@ -22,9 +24,12 @@ class PlannerOutputs:
 class OutputHeads(nn.Module):
     def __init__(self, config) -> None:
         super().__init__()
+        self.num_branches = config.num_branches
         self.policy_head = nn.Linear(config.d_model, config.move_vocab_size)
         self.rank_stability_head = nn.Linear(config.d_model, config.move_vocab_size)
         self.improvement_head = nn.Linear(config.d_model, config.move_vocab_size)
+        self.branch_move_head = nn.Linear(config.d_model, config.num_branches * config.move_vocab_size)
+        self.branch_hazard_head = nn.Linear(config.d_model, config.num_branches)
         self.wdl_head = nn.Linear(config.d_model, 3)
         self.move_quality_head = nn.Linear(config.d_model, config.move_quality_bins)
         self.collapse_head = nn.Linear(config.d_model, config.collapse_bins)
@@ -39,10 +44,14 @@ class OutputHeads(nn.Module):
             )
         raw_policy = self.policy_head(pooled)
         masked_policy = raw_policy.masked_fill(~legal_move_mask, float("-inf"))
+        raw_branch_moves = self.branch_move_head(pooled).view(pooled.shape[0], self.num_branches, legal_move_mask.shape[1])
+        masked_branch_moves = raw_branch_moves.masked_fill(~legal_move_mask.unsqueeze(1), float("-inf"))
         return PlannerOutputs(
             policy_logits=masked_policy,
             rank_stability_logits=self.rank_stability_head(pooled),
             improvement_logits=self.improvement_head(pooled),
+            branch_move_logits=masked_branch_moves,
+            branch_hazard_logits=self.branch_hazard_head(pooled),
             wdl_logits=self.wdl_head(pooled),
             move_quality_logits=self.move_quality_head(pooled),
             collapse_logits=self.collapse_head(pooled),

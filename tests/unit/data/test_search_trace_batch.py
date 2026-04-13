@@ -38,6 +38,7 @@ def test_build_search_trace_batch_rejects_mismatched_budget_schedules() -> None:
             SearchSnapshot(budget=4, ranked_moves=records[1].snapshots[1].ranked_moves),
             SearchSnapshot(budget=8, ranked_moves=records[1].snapshots[2].ranked_moves),
         ),
+        branches=records[1].branches,
         wdl=records[1].wdl,
         move_quality=records[1].move_quality,
         collapse=records[1].collapse,

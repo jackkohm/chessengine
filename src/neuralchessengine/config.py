@@ -17,3 +17,4 @@ class ModelConfig:
     num_recurrent_steps: int = 4
     move_quality_bins: int = 8
     collapse_bins: int = 4
+    num_branches: int = 2
