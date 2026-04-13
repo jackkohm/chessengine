@@ -77,10 +77,14 @@ def select_branch_moves(
     branch_move_logits: torch.Tensor,
 ) -> tuple[tuple[str, ...], ...]:
     logits_cpu = branch_move_logits.detach().cpu()
+    if len(fens) != logits_cpu.shape[0]:
+        raise ValueError("fens and branch_move_logits batch size must match")
     selections = []
     for fen, row_logits in zip(fens, logits_cpu):
         board = chess.Board(fen)
         legal_moves = {move.uci() for move in board.legal_moves}
+        if len(legal_moves) < row_logits.shape[0]:
+            raise ValueError(f"micro planner requires at least {row_logits.shape[0]} distinct legal moves for {fen}")
         used_moves: set[str] = set()
         row_selection = []
         for slot_logits in row_logits:
@@ -185,6 +189,15 @@ def run_micro_planner(
     num_branches: int | None = None,
 ) -> MicroPlanResult:
     branch_count = num_branches or model.step.heads.num_branches
+    if branch_count < 1:
+        raise ValueError("run_micro_planner requires num_branches >= 1")
+    if branch_count > model.step.heads.num_branches:
+        raise ValueError(
+            f"run_micro_planner requested {branch_count} branches, "
+            f"but the model only exposes {model.step.heads.num_branches}"
+        )
+    if not fens:
+        raise ValueError("run_micro_planner requires at least one root FEN")
     device = next(model.parameters()).device
     was_training = model.training
     model.eval()
