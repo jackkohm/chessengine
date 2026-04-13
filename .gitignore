@@ -3,5 +3,5 @@ __pycache__/
 .pytest_cache/
 *.pyc
 checkpoints/
-data/
+/data/
 wandb/
