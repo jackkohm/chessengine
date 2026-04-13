@@ -1,0 +1,58 @@
+from types import SimpleNamespace
+
+import torch
+
+from neuralchessengine.training.search_trace import recurrent_policy_loss, search_trace_total_loss
+
+
+def test_search_trace_total_loss_is_finite_and_reports_component_sum() -> None:
+    outputs = SimpleNamespace(
+        policy_logits=torch.tensor([[2.0, 0.0, float("-inf")]], dtype=torch.float32),
+        step_policy_logits=torch.tensor(
+            [
+                [[1.0, 0.0, float("-inf")]],
+                [[2.0, 0.0, float("-inf")]],
+                [[3.0, 0.0, float("-inf")]],
+            ],
+            dtype=torch.float32,
+        ),
+        wdl_logits=torch.tensor([[0.2, -0.1, 0.0]], dtype=torch.float32),
+        move_quality_logits=torch.tensor([[0.1, 0.9]], dtype=torch.float32),
+        collapse_logits=torch.tensor([[0.6, -0.6]], dtype=torch.float32),
+        uncertainty=torch.tensor([0.25], dtype=torch.float32),
+        halting_logits=torch.tensor([0.1], dtype=torch.float32),
+    )
+    batch = SimpleNamespace(
+        policy_targets=torch.tensor([[1.0, 0.0, 0.0]], dtype=torch.float32),
+        step_policy_targets=torch.tensor(
+            [
+                [[1.0, 0.0, 0.0]],
+                [[1.0, 0.0, 0.0]],
+                [[1.0, 0.0, 0.0]],
+            ],
+            dtype=torch.float32,
+        ),
+        wdl_targets=torch.tensor([[0.7, 0.2, 0.1]], dtype=torch.float32),
+        move_quality_targets=torch.tensor([[0.0, 1.0]], dtype=torch.float32),
+        collapse_targets=torch.tensor([[1.0, 0.0]], dtype=torch.float32),
+        uncertainty_targets=torch.tensor([0.5], dtype=torch.float32),
+        halting_targets=torch.tensor([1.0], dtype=torch.float32),
+    )
+
+    step_policy = recurrent_policy_loss(outputs.step_policy_logits, batch.step_policy_targets)
+    loss, metrics = search_trace_total_loss(outputs, batch)
+
+    component_sum = (
+        metrics["policy_loss"]
+        + metrics["step_policy_loss"]
+        + metrics["wdl_loss"]
+        + metrics["move_quality_loss"]
+        + metrics["collapse_loss"]
+        + metrics["uncertainty_loss"]
+        + metrics["halting_loss"]
+    )
+
+    assert torch.isfinite(step_policy)
+    assert torch.isfinite(loss)
+    assert torch.allclose(loss.detach(), component_sum)
+    assert torch.allclose(metrics["loss"], component_sum)

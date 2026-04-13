@@ -1,0 +1,16 @@
+from pathlib import Path
+
+from neuralchessengine.data.search_trace import load_search_trace_records
+
+
+def test_load_search_trace_records_parses_multi_budget_jsonl_fixture() -> None:
+    fixture_path = Path("tests/fixtures/search_traces/sample_trace.jsonl")
+
+    records = load_search_trace_records(fixture_path)
+
+    assert len(records) == 2
+    assert records[0].fen == "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+    assert [snapshot.budget for snapshot in records[0].snapshots] == [1, 2, 4]
+    assert records[0].snapshots[0].ranked_moves[0] == "e7e5"
+    assert records[0].snapshots[-1].ranked_moves[0] == "c7c5"
+    assert records[1].snapshots[-1].ranked_moves[0] == "g2g3"
