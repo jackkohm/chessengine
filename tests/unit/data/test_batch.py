@@ -1,13 +1,67 @@
+import torch
+
+from neuralchessengine.board.move_vocab import MOVE_VOCAB
+from neuralchessengine.data.schema import TraceBatch
 from neuralchessengine.data.synthetic import build_synthetic_trace_batch
 
 
-def test_synthetic_trace_batch_matches_model_contract() -> None:
-    batch = build_synthetic_trace_batch(batch_size=4)
+def _assert_trace_batches_equal(a: TraceBatch, b: TraceBatch) -> None:
+    assert torch.equal(a.board.square_tokens, b.board.square_tokens)
+    assert torch.equal(a.board.global_features, b.board.global_features)
+    assert torch.equal(a.board.legal_move_mask, b.board.legal_move_mask)
+    assert torch.equal(a.policy_targets, b.policy_targets)
+    assert torch.equal(a.wdl_targets, b.wdl_targets)
+    assert torch.equal(a.move_quality_targets, b.move_quality_targets)
+    assert torch.equal(a.collapse_targets, b.collapse_targets)
+    assert torch.equal(a.uncertainty_targets, b.uncertainty_targets)
+    assert torch.equal(a.halting_targets, b.halting_targets)
 
-    assert batch.board.square_tokens.shape == (4, 64)
-    assert batch.policy_targets.shape[0] == 4
-    assert batch.wdl_targets.shape == (4, 3)
-    assert batch.move_quality_targets.shape == (4, 8)
-    assert batch.collapse_targets.shape == (4, 4)
-    assert batch.uncertainty_targets.shape == (4,)
-    assert batch.halting_targets.shape == (4,)
+
+def test_synthetic_trace_batch_matches_model_contract() -> None:
+    batch_size = 4
+    batch = build_synthetic_trace_batch(batch_size=batch_size)
+
+    assert batch.board.square_tokens.shape == (batch_size, 64)
+    assert batch.policy_targets.shape == (batch_size, len(MOVE_VOCAB))
+    assert batch.wdl_targets.shape == (batch_size, 3)
+    assert batch.move_quality_targets.shape == (batch_size, 8)
+    assert batch.collapse_targets.shape == (batch_size, 4)
+    assert batch.uncertainty_targets.shape == (batch_size,)
+    assert batch.halting_targets.shape == (batch_size,)
+
+    row_sums = batch.policy_targets.sum(dim=1)
+    assert torch.allclose(row_sums, torch.ones(batch_size, dtype=torch.float32))
+    assert torch.all((batch.policy_targets == 0.0) | (batch.policy_targets == 1.0))
+
+
+def test_synthetic_policy_argmax_is_legal_for_each_board() -> None:
+    batch = build_synthetic_trace_batch(batch_size=4)
+    legal = batch.board.legal_move_mask
+    for b in range(batch.policy_targets.shape[0]):
+        idx = int(batch.policy_targets[b].argmax().item())
+        assert bool(legal[b, idx].item())
+
+
+def test_synthetic_trace_batch_is_deterministic() -> None:
+    a = build_synthetic_trace_batch(batch_size=4)
+    b = build_synthetic_trace_batch(batch_size=4)
+    _assert_trace_batches_equal(a, b)
+
+
+def test_trace_batch_to_moves_nested_tensors_to_cpu() -> None:
+    batch = build_synthetic_trace_batch(batch_size=4)
+    device = torch.device("cpu")
+    moved = batch.to(device)
+
+    assert moved.policy_targets.device == device
+    assert moved.wdl_targets.device == device
+    assert moved.move_quality_targets.device == device
+    assert moved.collapse_targets.device == device
+    assert moved.uncertainty_targets.device == device
+    assert moved.halting_targets.device == device
+
+    assert moved.board.square_tokens.device == device
+    assert moved.board.global_features.device == device
+    assert moved.board.legal_move_mask.device == device
+
+    _assert_trace_batches_equal(moved, batch)
