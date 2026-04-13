@@ -1,0 +1,48 @@
+from dataclasses import dataclass
+
+import torch
+from torch import nn
+
+from neuralchessengine.model.embeddings import SquareTokenEmbedder
+from neuralchessengine.model.transformer import TransformerTrunk
+
+
+@dataclass(frozen=True)
+class PlannerOutputs:
+    policy_logits: torch.Tensor
+    wdl_logits: torch.Tensor
+    move_quality_logits: torch.Tensor
+    collapse_logits: torch.Tensor
+
+
+class OutputHeads(nn.Module):
+    def __init__(self, config) -> None:
+        super().__init__()
+        self.policy_head = nn.Linear(config.d_model, config.move_vocab_size)
+        self.wdl_head = nn.Linear(config.d_model, 3)
+        self.move_quality_head = nn.Linear(config.d_model, config.move_quality_bins)
+        self.collapse_head = nn.Linear(config.d_model, config.collapse_bins)
+
+    def forward(self, pooled, legal_move_mask) -> PlannerOutputs:
+        raw_policy = self.policy_head(pooled)
+        masked_policy = raw_policy.masked_fill(~legal_move_mask, float("-inf"))
+        return PlannerOutputs(
+            policy_logits=masked_policy,
+            wdl_logits=self.wdl_head(pooled),
+            move_quality_logits=self.move_quality_head(pooled),
+            collapse_logits=self.collapse_head(pooled),
+        )
+
+
+class BaselinePlanner(nn.Module):
+    def __init__(self, config) -> None:
+        super().__init__()
+        self.embedder = SquareTokenEmbedder(config)
+        self.trunk = TransformerTrunk(config)
+        self.heads = OutputHeads(config)
+
+    def forward(self, board) -> PlannerOutputs:
+        tokens = self.embedder(board)
+        encoded = self.trunk(tokens)
+        pooled = encoded[:, 0]
+        return self.heads(pooled, board.legal_move_mask)

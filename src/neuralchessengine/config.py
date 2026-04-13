@@ -1,0 +1,17 @@
+from dataclasses import dataclass
+
+from neuralchessengine.board.move_vocab import MOVE_VOCAB
+
+
+@dataclass(frozen=True)
+class ModelConfig:
+    move_vocab_size: int = len(MOVE_VOCAB)
+    global_feature_dim: int = 8
+    d_model: int = 256
+    num_heads: int = 8
+    num_layers: int = 4
+    ffn_dim: int = 1024
+    dropout: float = 0.0
+    num_recurrent_steps: int = 4
+    move_quality_bins: int = 8
+    collapse_bins: int = 4
