@@ -50,9 +50,11 @@ def test_representation_pretrainer_routes_pooled_and_square_tokens_to_different_
         model.masked_square_head.weight[0, 0] = 1.0
         model.legal_move_head.weight[0, 0] = 1.0
         model.attack_map_head.weight[0, 0] = 1.0
+        model.next_move_head.weight[0, 0] = 1.0
 
     outputs = model(DummyBoard(config.seq_len))
 
     assert outputs.legal_move_logits[0, 0].item() == 1.0
+    assert outputs.next_move_logits[0, 0].item() == 1.0
     assert outputs.masked_square_logits[0, 0, 0].item() == 2.0
     assert outputs.attack_map_logits[0, 0, 0].item() == 2.0

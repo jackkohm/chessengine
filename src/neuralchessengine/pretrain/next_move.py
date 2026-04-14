@@ -33,6 +33,10 @@ def build_next_move_pretrain_batch(
         if not game.moves:
             raise ValueError("build_next_move_pretrain_batch requires at least one move per game")
         replayed = replay_game_history(game, history_len=history_len)
+        if len(replayed) - 1 != len(game.moves):
+            raise ValueError(
+                "build_next_move_pretrain_batch requires replayed positions to align with next-move targets"
+            )
         positions.extend(replayed[:-1])
         targets.extend(move_to_index(uci) for uci in game.moves)
 
