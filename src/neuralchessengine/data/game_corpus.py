@@ -6,7 +6,7 @@ from pathlib import Path
 import chess
 import chess.pgn
 
-from neuralchessengine.board.history import GameHistory, replay_game_history
+from neuralchessengine.board.history import GameHistory
 
 
 class GameSource(str, Enum):
@@ -84,6 +84,13 @@ class GameCorpusSummary:
     rejections_by_kind: dict[RejectionKind, int]
 
 
+class _CorpusValidationError(Exception):
+    def __init__(self, kind: RejectionKind, reason: str):
+        super().__init__(reason)
+        self.kind = kind
+        self.reason = reason
+
+
 class _QuietGameBuilder(chess.pgn.GameBuilder):
     def handle_error(self, error: Exception) -> None:
         self.game.errors.append(error)
@@ -117,33 +124,15 @@ def load_game_corpus(path: Path, source: GameSource | str | None = None) -> Game
                 )
                 continue
 
-            moves = tuple(move.uci() for move in game.mainline_moves())
-            if not moves:
-                rejected.append(
-                    RejectedGameRecord(
-                        index=index,
-                        source=resolved_source,
-                        kind=RejectionKind.ZERO_MOVE_GAME,
-                        reason="game has no moves",
-                        headers=headers,
-                    )
-                )
-                continue
-
-            history = GameHistory(
-                start_fen=_extract_start_fen(game.headers),
-                moves=moves,
-            )
-
             try:
-                replay_game_history(history, history_len=1)
-            except ValueError as exc:
+                history = _build_history(game)
+            except _CorpusValidationError as exc:
                 rejected.append(
                     RejectedGameRecord(
                         index=index,
                         source=resolved_source,
-                        kind=_classify_replay_error(exc),
-                        reason=str(exc),
+                        kind=exc.kind,
+                        reason=exc.reason,
                         headers=headers,
                     )
                 )
@@ -154,7 +143,7 @@ def load_game_corpus(path: Path, source: GameSource | str | None = None) -> Game
                     history=history,
                     source=resolved_source,
                     result=game.headers.get("Result", "*") or "*",
-                    plies_count=len(moves),
+                    plies_count=len(history.moves),
                     headers=headers,
                 )
             )
@@ -207,6 +196,46 @@ def _extract_start_fen(headers: chess.pgn.Headers) -> str:
     return _clean_header_value(headers.get("FEN")) or chess.STARTING_FEN
 
 
+def _build_history(game: chess.pgn.Game) -> GameHistory:
+    moves = tuple(move.uci() for move in game.mainline_moves())
+    if not moves:
+        raise _CorpusValidationError(
+            kind=RejectionKind.ZERO_MOVE_GAME,
+            reason="game has no moves",
+        )
+    history = GameHistory(
+        start_fen=_extract_start_fen(game.headers),
+        moves=moves,
+    )
+    _validate_game_history(history)
+    return history
+
+
+def _validate_game_history(history: GameHistory) -> None:
+    try:
+        board = chess.Board(history.start_fen)
+    except ValueError as exc:
+        raise _CorpusValidationError(
+            kind=RejectionKind.MALFORMED_PGN,
+            reason=f"malformed PGN: {exc}",
+        ) from exc
+
+    for uci in history.moves:
+        try:
+            move = chess.Move.from_uci(uci)
+        except ValueError as exc:
+            raise _CorpusValidationError(
+                kind=RejectionKind.MALFORMED_PGN,
+                reason=f"malformed PGN: {exc}",
+            ) from exc
+        if not board.is_legal(move):
+            raise _CorpusValidationError(
+                kind=RejectionKind.ILLEGAL_MOVE_SEQUENCE,
+                reason=f"illegal move sequence at {uci}",
+            )
+        board.push(move)
+
+
 def _clean_header_value(value: str | None) -> str | None:
     if value is None:
         return None
@@ -234,9 +263,3 @@ def _format_parser_error(errors: tuple[Exception, ...]) -> str:
     if _classify_parser_errors(errors) is RejectionKind.ILLEGAL_MOVE_SEQUENCE:
         return str(first_error)
     return f"malformed PGN: {first_error}"
-
-
-def _classify_replay_error(error: ValueError) -> RejectionKind:
-    if str(error).startswith("illegal replay move"):
-        return RejectionKind.ILLEGAL_MOVE_SEQUENCE
-    return RejectionKind.MALFORMED_PGN

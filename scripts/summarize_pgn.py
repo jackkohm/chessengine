@@ -8,7 +8,7 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from neuralchessengine.data.game_corpus import GameSource, load_game_corpus, summarize_game_corpus
+from neuralchessengine.data import GameSource, load_game_corpus, summarize_game_corpus
 
 
 def main() -> None:
