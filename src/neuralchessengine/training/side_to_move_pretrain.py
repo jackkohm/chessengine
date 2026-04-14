@@ -1,9 +1,13 @@
 import chess
 import torch
-import torch.nn.functional as F
 
 from neuralchessengine.board.history import GameHistory
 from neuralchessengine.config import ModelConfig
+from neuralchessengine.pretrain.losses import (
+    next_in_check_cross_entropy_loss,
+    next_irreversible_cross_entropy_loss,
+    next_legal_count_bucket_cross_entropy_loss,
+)
 from neuralchessengine.pretrain.model import RepresentationPretrainer
 from neuralchessengine.pretrain.side_to_move import build_side_to_move_pretrain_batch
 from neuralchessengine.runtime.device import require_cuda
@@ -18,10 +22,10 @@ _SIDE_TO_MOVE_GAMES = [
 
 
 def side_to_move_pretrain_loss(outputs, batch):
-    next_in_check = F.cross_entropy(outputs.next_in_check_logits, batch.next_in_check_targets)
-    next_irreversible = F.cross_entropy(outputs.next_irreversible_logits, batch.next_irreversible_targets)
-    next_legal_count_bucket = F.cross_entropy(
-        outputs.next_legal_count_bucket_logits,
+    next_in_check = next_in_check_cross_entropy_loss(outputs, batch.next_in_check_targets)
+    next_irreversible = next_irreversible_cross_entropy_loss(outputs, batch.next_irreversible_targets)
+    next_legal_count_bucket = next_legal_count_bucket_cross_entropy_loss(
+        outputs,
         batch.next_legal_count_bucket_targets,
     )
     loss = next_in_check + next_irreversible + next_legal_count_bucket

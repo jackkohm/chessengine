@@ -1,9 +1,9 @@
 import chess
 import torch
-import torch.nn.functional as F
 
 from neuralchessengine.board.history import GameHistory
 from neuralchessengine.config import ModelConfig
+from neuralchessengine.pretrain.losses import next_move_cross_entropy_loss
 from neuralchessengine.pretrain.model import RepresentationPretrainer
 from neuralchessengine.pretrain.next_move import build_next_move_pretrain_batch
 from neuralchessengine.runtime.device import require_cuda
@@ -18,7 +18,7 @@ _NEXT_MOVE_GAMES = [
 
 
 def next_move_pretrain_loss(outputs, batch):
-    next_move = F.cross_entropy(outputs.next_move_logits, batch.next_move_targets)
+    next_move = next_move_cross_entropy_loss(outputs, batch.next_move_targets)
     return next_move, {
         "loss": next_move.detach(),
         "next_move_loss": next_move.detach(),

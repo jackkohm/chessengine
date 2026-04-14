@@ -20,7 +20,7 @@ class RepetitionPretrainBatch:
         )
 
 
-def _repetition_target(board: chess.Board) -> int:
+def repetition_target_from_board(board: chess.Board) -> int:
     if board.is_repetition(3):
         return 2
     if board.is_repetition(2):
@@ -41,11 +41,11 @@ def build_repetition_pretrain_batch(
         replayed = replay_game_history(game, history_len=history_len)
         board = chess.Board(game.start_fen)
         positions.append(replayed[0])
-        targets.append(_repetition_target(board))
+        targets.append(repetition_target_from_board(board))
         for uci, position in zip(game.moves, replayed[1:], strict=True):
             board.push_uci(uci)
             positions.append(position)
-            targets.append(_repetition_target(board))
+            targets.append(repetition_target_from_board(board))
 
     return RepetitionPretrainBatch(
         board=encode_history_positions(positions, history_len=history_len),

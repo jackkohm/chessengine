@@ -1,5 +1,12 @@
-from neuralchessengine.pretrain.data import build_pretrain_batch
+from neuralchessengine.pretrain.data import build_pretrain_batch, build_pretrain_batch_from_board_batch
 from neuralchessengine.pretrain.drawability import DrawabilityPretrainBatch, build_drawability_pretrain_batch
+from neuralchessengine.pretrain.joint import (
+    JOINT_IGNORE_INDEX,
+    JointPretrainBatch,
+    JointPretrainWeights,
+    build_joint_pretrain_batch,
+    joint_pretrain_loss,
+)
 from neuralchessengine.pretrain.losses import pretrain_loss
 from neuralchessengine.pretrain.model import PretrainOutputs, RepresentationPretrainer
 from neuralchessengine.pretrain.next_move import NextMovePretrainBatch, build_next_move_pretrain_batch
@@ -8,7 +15,12 @@ from neuralchessengine.pretrain.side_to_move import SideToMovePretrainBatch, bui
 from neuralchessengine.pretrain.schema import PretrainBatch
 
 __all__ = [
+    "JOINT_IGNORE_INDEX",
+    "JointPretrainBatch",
+    "JointPretrainWeights",
+    "build_joint_pretrain_batch",
     "build_pretrain_batch",
+    "build_pretrain_batch_from_board_batch",
     "build_drawability_pretrain_batch",
     "build_next_move_pretrain_batch",
     "build_repetition_pretrain_batch",
@@ -20,5 +32,6 @@ __all__ = [
     "RepetitionPretrainBatch",
     "RepresentationPretrainer",
     "SideToMovePretrainBatch",
+    "joint_pretrain_loss",
     "pretrain_loss",
 ]

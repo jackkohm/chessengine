@@ -53,17 +53,15 @@ def _king_safety_targets(boards: list[chess.Board]) -> torch.Tensor:
     return torch.tensor(rows, dtype=torch.long)
 
 
-def build_pretrain_batch(
-    fens: list[str],
+def build_pretrain_batch_from_board_batch(
+    encoded: BoardBatch,
+    boards: list[chess.Board],
     mask_probability: float = 0.15,
     seed: int = 0,
 ) -> PretrainBatch:
-    if not fens:
-        raise ValueError("build_pretrain_batch requires at least one FEN")
-    if not 0.0 <= mask_probability <= 1.0:
-        raise ValueError("build_pretrain_batch requires mask_probability in [0, 1]")
-    boards = [chess.Board(fen) for fen in fens]
-    encoded = encode_fens(fens)
+    """Apply masking and board-level supervision to an encoded batch (FEN or history-aware)."""
+    if encoded.square_tokens.shape[0] != len(boards):
+        raise ValueError("encoded batch row count must match boards length")
     original_square_tokens = encoded.square_tokens.clone()
     generator = torch.Generator().manual_seed(seed)
     random_mask = torch.rand(original_square_tokens.shape, generator=generator)
@@ -107,3 +105,17 @@ def build_pretrain_batch(
         material_summary_targets=_material_summary_targets(boards),
         king_safety_targets=_king_safety_targets(boards),
     )
+
+
+def build_pretrain_batch(
+    fens: list[str],
+    mask_probability: float = 0.15,
+    seed: int = 0,
+) -> PretrainBatch:
+    if not fens:
+        raise ValueError("build_pretrain_batch requires at least one FEN")
+    if not 0.0 <= mask_probability <= 1.0:
+        raise ValueError("build_pretrain_batch requires mask_probability in [0, 1]")
+    boards = [chess.Board(fen) for fen in fens]
+    encoded = encode_fens(fens)
+    return build_pretrain_batch_from_board_batch(encoded, boards, mask_probability, seed)

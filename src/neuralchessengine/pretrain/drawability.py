@@ -20,7 +20,7 @@ class DrawabilityPretrainBatch:
         )
 
 
-def _drawability_target(board: chess.Board) -> int:
+def drawability_target_from_board(board: chess.Board) -> int:
     if (
         board.is_stalemate()
         or board.is_insufficient_material()
@@ -46,11 +46,11 @@ def build_drawability_pretrain_batch(
         replayed = replay_game_history(game, history_len=history_len)
         board = chess.Board(game.start_fen)
         positions.append(replayed[0])
-        targets.append(_drawability_target(board))
+        targets.append(drawability_target_from_board(board))
         for uci, position in zip(game.moves, replayed[1:], strict=True):
             board.push_uci(uci)
             positions.append(position)
-            targets.append(_drawability_target(board))
+            targets.append(drawability_target_from_board(board))
 
     return DrawabilityPretrainBatch(
         board=encode_history_positions(positions, history_len=history_len),

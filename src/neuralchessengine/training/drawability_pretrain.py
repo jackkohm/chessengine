@@ -1,10 +1,10 @@
 import chess
 import torch
-import torch.nn.functional as F
 
 from neuralchessengine.board.history import GameHistory
 from neuralchessengine.config import ModelConfig
 from neuralchessengine.pretrain.drawability import build_drawability_pretrain_batch
+from neuralchessengine.pretrain.losses import drawability_cross_entropy_loss
 from neuralchessengine.pretrain.model import RepresentationPretrainer
 from neuralchessengine.runtime.device import require_cuda
 from neuralchessengine.training.train_step import build_optimizer
@@ -18,7 +18,7 @@ _DRAWABILITY_GAMES = [
 
 
 def drawability_pretrain_loss(outputs, batch):
-    drawability = F.cross_entropy(outputs.drawability_logits, batch.drawability_targets)
+    drawability = drawability_cross_entropy_loss(outputs, batch.drawability_targets)
     return drawability, {
         "loss": drawability.detach(),
         "drawability_loss": drawability.detach(),

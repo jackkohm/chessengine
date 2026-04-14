@@ -2,7 +2,7 @@ import torch
 import torch.nn.functional as F
 
 
-def pretrain_loss(outputs, batch):
+def board_pretrain_loss_components(outputs, batch) -> dict[str, torch.Tensor]:
     masked_logits = outputs.masked_square_logits[batch.masked_square_mask]
     masked_targets = batch.masked_square_targets[batch.masked_square_mask]
     masked_square = F.cross_entropy(masked_logits, masked_targets)
@@ -16,12 +16,44 @@ def pretrain_loss(outputs, batch):
         outputs.king_safety_logits.view(-1, outputs.king_safety_logits.shape[-1]),
         batch.king_safety_targets.view(-1),
     )
-    loss = masked_square + legal_move + attack_map + material_summary + king_safety
-    return loss, {
-        "loss": loss.detach(),
-        "masked_square_loss": masked_square.detach(),
-        "legal_move_loss": legal_move.detach(),
-        "attack_map_loss": attack_map.detach(),
-        "material_summary_loss": material_summary.detach(),
-        "king_safety_loss": king_safety.detach(),
+    return {
+        "masked_square": masked_square,
+        "legal_move": legal_move,
+        "attack_map": attack_map,
+        "material_summary": material_summary,
+        "king_safety": king_safety,
     }
+
+
+def pretrain_loss(outputs, batch):
+    components = board_pretrain_loss_components(outputs, batch)
+    loss = sum(components.values())
+    metrics = {
+        "loss": loss.detach(),
+        **{f"{name}_loss": value.detach() for name, value in components.items()},
+    }
+    return loss, metrics
+
+
+def repetition_cross_entropy_loss(outputs, targets: torch.Tensor) -> torch.Tensor:
+    return F.cross_entropy(outputs.repetition_logits, targets)
+
+
+def drawability_cross_entropy_loss(outputs, targets: torch.Tensor) -> torch.Tensor:
+    return F.cross_entropy(outputs.drawability_logits, targets)
+
+
+def next_move_cross_entropy_loss(outputs, targets: torch.Tensor) -> torch.Tensor:
+    return F.cross_entropy(outputs.next_move_logits, targets)
+
+
+def next_in_check_cross_entropy_loss(outputs, targets: torch.Tensor) -> torch.Tensor:
+    return F.cross_entropy(outputs.next_in_check_logits, targets)
+
+
+def next_irreversible_cross_entropy_loss(outputs, targets: torch.Tensor) -> torch.Tensor:
+    return F.cross_entropy(outputs.next_irreversible_logits, targets)
+
+
+def next_legal_count_bucket_cross_entropy_loss(outputs, targets: torch.Tensor) -> torch.Tensor:
+    return F.cross_entropy(outputs.next_legal_count_bucket_logits, targets)

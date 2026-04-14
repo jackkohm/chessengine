@@ -1,9 +1,9 @@
 import chess
 import torch
-import torch.nn.functional as F
 
 from neuralchessengine.board.history import GameHistory
 from neuralchessengine.config import ModelConfig
+from neuralchessengine.pretrain.losses import repetition_cross_entropy_loss
 from neuralchessengine.pretrain.model import RepresentationPretrainer
 from neuralchessengine.pretrain.repetition import build_repetition_pretrain_batch
 from neuralchessengine.runtime.device import require_cuda
@@ -18,7 +18,7 @@ _REPETITION_GAMES = [
 
 
 def repetition_pretrain_loss(outputs, batch):
-    repetition = F.cross_entropy(outputs.repetition_logits, batch.repetition_targets)
+    repetition = repetition_cross_entropy_loss(outputs, batch.repetition_targets)
     return repetition, {
         "loss": repetition.detach(),
         "repetition_loss": repetition.detach(),
