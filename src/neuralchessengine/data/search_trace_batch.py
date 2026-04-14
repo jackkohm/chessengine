@@ -1,3 +1,4 @@
+import math
 import chess
 from dataclasses import dataclass
 
@@ -23,6 +24,7 @@ class SearchTraceBatch:
     branch_reply_legal_masks: torch.Tensor
     branch_hazard_targets: torch.Tensor
     branch_wdl_targets: torch.Tensor
+    branch_uncertainty_targets: torch.Tensor
     wdl_targets: torch.Tensor
     mate_distance_targets: torch.Tensor
     conversion_targets: torch.Tensor
@@ -44,6 +46,7 @@ class SearchTraceBatch:
             branch_reply_legal_masks=self.branch_reply_legal_masks.to(device),
             branch_hazard_targets=self.branch_hazard_targets.to(device),
             branch_wdl_targets=self.branch_wdl_targets.to(device),
+            branch_uncertainty_targets=self.branch_uncertainty_targets.to(device),
             wdl_targets=self.wdl_targets.to(device),
             mate_distance_targets=self.mate_distance_targets.to(device),
             conversion_targets=self.conversion_targets.to(device),
@@ -185,6 +188,12 @@ def _branch_targets(records: list[SearchTraceRecord], num_branches: int):
     )
 
 
+def _branch_uncertainty_targets(branch_wdl_targets: torch.Tensor) -> torch.Tensor:
+    safe_targets = branch_wdl_targets.clamp_min(1e-8)
+    entropy = -(safe_targets * safe_targets.log()).sum(dim=-1)
+    return entropy / math.log(3.0)
+
+
 def build_search_trace_batch(
     records: list[SearchTraceRecord],
     num_recurrent_steps: int,
@@ -224,6 +233,7 @@ def build_search_trace_batch(
         branch_reply_legal_masks=branch_reply_legal_masks,
         branch_hazard_targets=branch_hazard_targets,
         branch_wdl_targets=branch_wdl_targets,
+        branch_uncertainty_targets=_branch_uncertainty_targets(branch_wdl_targets),
         wdl_targets=torch.tensor([record.wdl for record in records], dtype=torch.float32),
         mate_distance_targets=torch.tensor([record.mate_distance for record in records], dtype=torch.float32),
         conversion_targets=torch.tensor([record.conversion for record in records], dtype=torch.float32),

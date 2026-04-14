@@ -47,6 +47,7 @@ def test_total_loss_and_search_trace_loss_report_extended_value_components() -> 
                 [[[0.2, -0.1, 0.0], [0.0, 0.1, -0.2]]],
                 dtype=torch.float32,
             ),
+            branch_uncertainty=torch.tensor([[0.4, 0.7]], dtype=torch.float32),
             step_policy_logits=torch.tensor(
                 [[[1.0, 0.0, float("-inf")]], [[2.0, 0.0, float("-inf")]]],
                 dtype=torch.float32,
@@ -72,6 +73,7 @@ def test_total_loss_and_search_trace_loss_report_extended_value_components() -> 
                 [[[0.7, 0.2, 0.1], [0.2, 0.5, 0.3]]],
                 dtype=torch.float32,
             ),
+            branch_uncertainty_targets=torch.tensor([[0.90, 0.93]], dtype=torch.float32),
             step_policy_targets=torch.tensor(
                 [[[1.0, 0.0, 0.0]], [[1.0, 0.0, 0.0]]],
                 dtype=torch.float32,
@@ -83,5 +85,6 @@ def test_total_loss_and_search_trace_loss_report_extended_value_components() -> 
     assert "conversion_loss" in train_metrics
     assert "branch_reply_loss" in trace_metrics
     assert "branch_wdl_loss" in trace_metrics
+    assert "branch_uncertainty_loss" in trace_metrics
     assert "mate_distance_loss" in trace_metrics
     assert "conversion_loss" in trace_metrics

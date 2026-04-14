@@ -79,6 +79,7 @@ def search_trace_total_loss(outputs, batch):
             for branch_idx in range(outputs.branch_wdl_logits.shape[1])
         ]
     ).mean()
+    branch_uncertainty = F.mse_loss(outputs.branch_uncertainty, batch.branch_uncertainty_targets)
     wdl = soft_cross_entropy(outputs.wdl_logits, batch.wdl_targets)
     mate_distance = soft_cross_entropy(outputs.mate_distance_logits, batch.mate_distance_targets)
     conversion = soft_cross_entropy(outputs.conversion_logits, batch.conversion_targets)
@@ -95,6 +96,7 @@ def search_trace_total_loss(outputs, batch):
         + branch_reply
         + branch_hazard
         + branch_wdl
+        + branch_uncertainty
         + wdl
         + mate_distance
         + conversion
@@ -113,6 +115,7 @@ def search_trace_total_loss(outputs, batch):
         "branch_reply_loss": branch_reply.detach(),
         "branch_hazard_loss": branch_hazard.detach(),
         "branch_wdl_loss": branch_wdl.detach(),
+        "branch_uncertainty_loss": branch_uncertainty.detach(),
         "wdl_loss": wdl.detach(),
         "mate_distance_loss": mate_distance.detach(),
         "conversion_loss": conversion.detach(),

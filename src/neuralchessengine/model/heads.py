@@ -16,6 +16,7 @@ class PlannerOutputs:
     branch_reply_logits: torch.Tensor
     branch_hazard_logits: torch.Tensor
     branch_wdl_logits: torch.Tensor
+    branch_uncertainty: torch.Tensor
     wdl_logits: torch.Tensor
     mate_distance_logits: torch.Tensor
     conversion_logits: torch.Tensor
@@ -36,6 +37,7 @@ class OutputHeads(nn.Module):
         self.branch_reply_head = nn.Linear(config.d_model, config.num_branches * config.move_vocab_size)
         self.branch_hazard_head = nn.Linear(config.d_model, config.num_branches)
         self.branch_wdl_head = nn.Linear(config.d_model, config.num_branches * 3)
+        self.branch_uncertainty_head = nn.Linear(config.d_model, config.num_branches)
         self.wdl_head = nn.Linear(config.d_model, 3)
         self.mate_distance_head = nn.Linear(config.d_model, config.mate_distance_bins)
         self.conversion_head = nn.Linear(config.d_model, config.conversion_bins)
@@ -64,6 +66,7 @@ class OutputHeads(nn.Module):
             branch_reply_logits=raw_branch_reply,
             branch_hazard_logits=self.branch_hazard_head(pooled),
             branch_wdl_logits=branch_wdl,
+            branch_uncertainty=torch.nn.functional.softplus(self.branch_uncertainty_head(pooled)),
             wdl_logits=self.wdl_head(pooled),
             mate_distance_logits=self.mate_distance_head(pooled),
             conversion_logits=self.conversion_head(pooled),
