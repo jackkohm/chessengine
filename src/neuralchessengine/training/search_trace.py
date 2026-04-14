@@ -90,19 +90,36 @@ def branch_continuation_loss(
     )
 
 
-def recurrent_policy_loss(step_policy_logits: torch.Tensor, step_policy_targets: torch.Tensor) -> torch.Tensor:
+def recurrent_policy_loss(
+    step_policy_logits: torch.Tensor,
+    step_policy_targets: torch.Tensor,
+    step_policy_mask: torch.Tensor | None = None,
+) -> torch.Tensor:
     if step_policy_logits.shape[0] <= 1:
         return torch.zeros((), device=step_policy_logits.device, dtype=step_policy_logits.dtype)
-    losses = [
-        soft_cross_entropy(step_policy_logits[step_idx], step_policy_targets[step_idx])
-        for step_idx in range(step_policy_logits.shape[0] - 1)
-    ]
+    losses = []
+    for step_idx in range(step_policy_logits.shape[0] - 1):
+        logits = step_policy_logits[step_idx]
+        targets = step_policy_targets[step_idx]
+        if step_policy_mask is not None:
+            valid = step_policy_mask[step_idx]
+            if not valid.any():
+                continue
+            logits = logits[valid]
+            targets = targets[valid]
+        losses.append(soft_cross_entropy(logits, targets))
+    if not losses:
+        return torch.zeros((), device=step_policy_logits.device, dtype=step_policy_logits.dtype)
     return torch.stack(losses).mean()
 
 
 def search_trace_total_loss(outputs, batch):
     policy = soft_cross_entropy(outputs.policy_logits, batch.policy_targets)
-    step_policy = recurrent_policy_loss(outputs.step_policy_logits, batch.step_policy_targets)
+    step_policy = recurrent_policy_loss(
+        outputs.step_policy_logits,
+        batch.step_policy_targets,
+        getattr(batch, "step_policy_mask", None),
+    )
     rank_stability = masked_binary_logits_loss(
         outputs.rank_stability_logits,
         batch.rank_stability_targets,

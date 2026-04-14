@@ -49,6 +49,35 @@ def test_build_search_trace_batch_uses_requested_horizon_for_derived_targets() -
     assert batch.halting_targets.tolist() == [0.0, 0.0]
 
 
+def test_build_search_trace_batch_masks_shorter_traces_in_mixed_batch() -> None:
+    records = load_search_trace_records(Path("tests/fixtures/search_traces/sample_trace.jsonl"))
+    shorter_second = SearchTraceRecord(
+        fen=records[1].fen,
+        snapshots=records[1].snapshots[:1],
+        branches=records[1].branches,
+        wdl=records[1].wdl,
+        mate_distance=records[1].mate_distance,
+        conversion=records[1].conversion,
+        move_quality=records[1].move_quality,
+        collapse=records[1].collapse,
+    )
+
+    batch = build_search_trace_batch([records[0], shorter_second], num_recurrent_steps=3)
+
+    assert batch.step_policy_mask.tolist() == [
+        [True, True],
+        [True, False],
+        [True, False],
+    ]
+    assert int(batch.policy_targets[1].argmax().item()) == move_to_index("g2g4")
+    assert batch.step_policy_targets[1, 1].sum().item() == 0.0
+    assert batch.step_policy_targets[2, 1].sum().item() == 0.0
+    assert bool(batch.step_search_sensitivity_mask[1, 1].any().item()) is False
+    assert bool(batch.step_search_sensitivity_mask[2, 1].any().item()) is False
+    assert batch.step_halting_mask[:, 1].tolist() == [False, False, False]
+    assert batch.step_improvement_targets[:, 1].sum().item() == 0.0
+
+
 def test_build_search_trace_batch_rejects_mismatched_budget_schedules() -> None:
     records = load_search_trace_records(Path("tests/fixtures/search_traces/sample_trace.jsonl"))
     mismatched_second = SearchTraceRecord(

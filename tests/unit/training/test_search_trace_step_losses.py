@@ -5,7 +5,45 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from neuralchessengine.training.search_trace import search_trace_total_loss
+from neuralchessengine.training.losses import soft_cross_entropy
+from neuralchessengine.training.search_trace import recurrent_policy_loss, search_trace_total_loss
+
+
+def test_recurrent_policy_loss_ignores_masked_padded_steps() -> None:
+    step_policy_logits = torch.tensor(
+        [
+            [[8.0, -8.0, -8.0], [8.0, -8.0, -8.0]],
+            [[-8.0, 8.0, -8.0], [-8.0, -8.0, 8.0]],
+            [[-8.0, -8.0, 8.0], [-8.0, 8.0, -8.0]],
+        ],
+        dtype=torch.float32,
+    )
+    step_policy_targets = torch.tensor(
+        [
+            [[1.0, 0.0, 0.0], [1.0, 0.0, 0.0]],
+            [[0.0, 1.0, 0.0], [1.0, 0.0, 0.0]],
+            [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0]],
+        ],
+        dtype=torch.float32,
+    )
+    step_policy_mask = torch.tensor(
+        [
+            [True, True],
+            [True, False],
+            [True, False],
+        ],
+        dtype=torch.bool,
+    )
+
+    loss = recurrent_policy_loss(step_policy_logits, step_policy_targets, step_policy_mask)
+    expected = torch.stack(
+        [
+            soft_cross_entropy(step_policy_logits[0], step_policy_targets[0]),
+            soft_cross_entropy(step_policy_logits[1, :1], step_policy_targets[1, :1]),
+        ]
+    ).mean()
+
+    assert torch.allclose(loss, expected)
 
 
 def test_search_trace_total_loss_includes_step_recurrent_metrics() -> None:

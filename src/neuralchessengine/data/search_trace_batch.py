@@ -18,6 +18,7 @@ class SearchTraceBatch:
     board: BoardBatch
     policy_targets: torch.Tensor
     step_policy_targets: torch.Tensor
+    step_policy_mask: torch.Tensor
     search_sensitivity_mask: torch.Tensor
     step_search_sensitivity_mask: torch.Tensor
     rank_stability_targets: torch.Tensor
@@ -48,6 +49,7 @@ class SearchTraceBatch:
             board=self.board.to(device),
             policy_targets=self.policy_targets.to(device),
             step_policy_targets=self.step_policy_targets.to(device),
+            step_policy_mask=self.step_policy_mask.to(device),
             search_sensitivity_mask=self.search_sensitivity_mask.to(device),
             step_search_sensitivity_mask=self.step_search_sensitivity_mask.to(device),
             rank_stability_targets=self.rank_stability_targets.to(device),
@@ -81,6 +83,8 @@ def _one_hot(indices: list[int]) -> torch.Tensor:
 
 def _selected_snapshots(record: SearchTraceRecord, num_recurrent_steps: int):
     selected = record.snapshots[:num_recurrent_steps]
+    if not selected:
+        raise ValueError("every search trace record must provide at least one budget snapshot")
     budgets = [snapshot.budget for snapshot in selected]
     if budgets != sorted(budgets) or len(set(budgets)) != len(budgets):
         raise ValueError("search trace snapshots must have strictly increasing budgets")
@@ -88,11 +92,14 @@ def _selected_snapshots(record: SearchTraceRecord, num_recurrent_steps: int):
 
 
 def _validate_budget_schedule(records: list[SearchTraceRecord], num_recurrent_steps: int):
-    expected = tuple(snapshot.budget for snapshot in _selected_snapshots(records[0], num_recurrent_steps))
-    for record in records[1:]:
+    expected: tuple[int, ...] = ()
+    for record in records:
         current = tuple(snapshot.budget for snapshot in _selected_snapshots(record, num_recurrent_steps))
-        if current != expected:
+        overlap = min(len(expected), len(current))
+        if overlap and current[:overlap] != expected[:overlap]:
             raise ValueError("every search trace record must share the same selected budget schedule")
+        if len(current) > len(expected):
+            expected = current
     return expected
 
 
@@ -139,6 +146,9 @@ def _derive_improvement_targets(selected_snapshots) -> torch.Tensor:
     for snapshots in selected_snapshots:
         ranks = _rank_maps(snapshots)
         target = torch.zeros(len(MOVE_VOCAB), dtype=torch.float32)
+        if len(ranks) < 2:
+            dense_targets.append(target)
+            continue
         tracked_moves = set().union(*[set(rank_map) for rank_map in ranks])
         for move in tracked_moves:
             first_rank = ranks[0].get(move, len(MOVE_VOCAB))
@@ -164,40 +174,62 @@ def _derive_step_halting(selected_snapshots: list, num_steps: int) -> tuple[torc
     targets = torch.zeros(num_steps, batch_size, dtype=torch.float32)
     mask = torch.zeros(num_steps, batch_size, dtype=torch.bool)
     for b, snaps in enumerate(selected_snapshots):
-        for t in range(1, num_steps):
+        for t in range(1, min(num_steps, len(snaps))):
             mask[t, b] = True
             targets[t, b] = float(snaps[t].ranked_moves[0] == snaps[t - 1].ranked_moves[0])
     return targets, mask
 
 
 def _derive_step_rank_stability_targets(selected_snapshots, num_steps: int) -> torch.Tensor:
+    batch_size = len(selected_snapshots)
     layers = []
     for t in range(num_steps):
-        prefixes = [snaps[0 : t + 1] for snaps in selected_snapshots]
-        layers.append(_derive_rank_stability_targets(prefixes))
+        layer = torch.zeros(batch_size, len(MOVE_VOCAB), dtype=torch.float32)
+        for batch_idx, snapshots in enumerate(selected_snapshots):
+            if len(snapshots) <= t:
+                continue
+            layer[batch_idx] = _derive_rank_stability_targets([snapshots[0 : t + 1]])[0]
+        layers.append(layer)
     return torch.stack(layers, dim=0)
 
 
 def _derive_step_improvement_targets(selected_snapshots, num_steps: int) -> torch.Tensor:
+    batch_size = len(selected_snapshots)
     layers = []
     for t in range(num_steps):
-        prefixes = [snaps[0 : t + 1] for snaps in selected_snapshots]
-        dense_rows = []
-        for snapshots in prefixes:
-            if len(snapshots) < 2:
-                dense_rows.append(torch.zeros(len(MOVE_VOCAB), dtype=torch.float32))
-            else:
-                dense_rows.append(_derive_improvement_targets([snapshots])[0])
-        layers.append(torch.stack(dense_rows, dim=0))
+        layer = torch.zeros(batch_size, len(MOVE_VOCAB), dtype=torch.float32)
+        for batch_idx, snapshots in enumerate(selected_snapshots):
+            if len(snapshots) <= t:
+                continue
+            layer[batch_idx] = _derive_improvement_targets([snapshots[0 : t + 1]])[0]
+        layers.append(layer)
     return torch.stack(layers, dim=0)
 
 
 def _derive_step_search_sensitivity_mask(selected_snapshots, num_steps: int) -> torch.Tensor:
+    batch_size = len(selected_snapshots)
     layers = []
     for t in range(num_steps):
-        prefixes = [snaps[0 : t + 1] for snaps in selected_snapshots]
-        layers.append(_derive_search_sensitivity_mask(prefixes))
+        layer = torch.zeros(batch_size, len(MOVE_VOCAB), dtype=torch.bool)
+        for batch_idx, snapshots in enumerate(selected_snapshots):
+            if len(snapshots) <= t:
+                continue
+            layer[batch_idx] = _derive_search_sensitivity_mask([snapshots[0 : t + 1]])[0]
+        layers.append(layer)
     return torch.stack(layers, dim=0)
+
+
+def _policy_targets(selected_snapshots, num_steps: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    batch_size = len(selected_snapshots)
+    step_targets = torch.zeros(num_steps, batch_size, len(MOVE_VOCAB), dtype=torch.float32)
+    step_mask = torch.zeros(num_steps, batch_size, dtype=torch.bool)
+    final_indices: list[int] = []
+    for batch_idx, snapshots in enumerate(selected_snapshots):
+        final_indices.append(move_to_index(snapshots[-1].ranked_moves[0]))
+        for step_idx, snapshot in enumerate(snapshots):
+            step_mask[step_idx, batch_idx] = True
+            step_targets[step_idx, batch_idx, move_to_index(snapshot.ranked_moves[0])] = 1.0
+    return _one_hot(final_indices), step_targets, step_mask
 
 
 def _post_reply_continuation_bucket(board: chess.Board, num_buckets: int) -> int:
@@ -295,8 +327,6 @@ def build_search_trace_batch(
         raise ValueError("search sensitivity targets require at least two budget snapshots")
     if branch_continuation_buckets < 1:
         raise ValueError("build_search_trace_batch requires at least one continuation bucket")
-    if any(len(record.snapshots) < num_recurrent_steps for record in records):
-        raise ValueError("every search trace record must provide enough budget snapshots")
 
     _validate_budget_schedule(records, num_recurrent_steps)
     selected_snapshots = [_selected_snapshots(record, num_recurrent_steps) for record in records]
@@ -310,17 +340,14 @@ def build_search_trace_batch(
         branch_diversity_targets,
     ) = _branch_targets(records, num_branches, branch_continuation_buckets)
     board = encode_fens([record.fen for record in records])
-    step_policy_targets = []
-    for step_idx in range(num_recurrent_steps):
-        indices = [move_to_index(snapshots[step_idx].ranked_moves[0]) for snapshots in selected_snapshots]
-        step_policy_targets.append(_one_hot(indices))
-
+    policy_targets, step_policy_targets, step_policy_mask = _policy_targets(selected_snapshots, num_recurrent_steps)
     step_halting_targets, step_halting_mask = _derive_step_halting(selected_snapshots, num_recurrent_steps)
 
     return SearchTraceBatch(
         board=board,
-        policy_targets=step_policy_targets[-1],
-        step_policy_targets=torch.stack(step_policy_targets, dim=0),
+        policy_targets=policy_targets,
+        step_policy_targets=step_policy_targets,
+        step_policy_mask=step_policy_mask,
         search_sensitivity_mask=_derive_search_sensitivity_mask(selected_snapshots),
         step_search_sensitivity_mask=_derive_step_search_sensitivity_mask(selected_snapshots, num_recurrent_steps),
         rank_stability_targets=_derive_rank_stability_targets(selected_snapshots),
