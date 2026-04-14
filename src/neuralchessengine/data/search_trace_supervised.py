@@ -112,6 +112,8 @@ def build_search_trace_supervised_batch(records: list[SearchTraceRecord]) -> Tra
             dtype=torch.float32,
         ),
         vocab_size=len(MOVE_VOCAB),
+        motif_targets=torch.tensor([record.motif_multi_hot for record in records], dtype=torch.float32),
+        motif_mask=torch.tensor([record.motif_matched_puzzle for record in records], dtype=torch.bool),
     )
 
 

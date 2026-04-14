@@ -45,6 +45,8 @@ class SearchTraceBatch:
     step_halting_targets: torch.Tensor
     step_halting_mask: torch.Tensor
     step_halting_benefit_targets: torch.Tensor
+    motif_targets: torch.Tensor
+    motif_mask: torch.Tensor
 
     def to(self, device: torch.device) -> "SearchTraceBatch":
         return SearchTraceBatch(
@@ -78,6 +80,8 @@ class SearchTraceBatch:
             step_halting_targets=self.step_halting_targets.to(device),
             step_halting_mask=self.step_halting_mask.to(device),
             step_halting_benefit_targets=self.step_halting_benefit_targets.to(device),
+            motif_targets=self.motif_targets.to(device),
+            motif_mask=self.motif_mask.to(device),
         )
 
 
@@ -425,4 +429,6 @@ def build_search_trace_batch(
         step_halting_targets=step_halting_targets,
         step_halting_mask=step_halting_mask,
         step_halting_benefit_targets=step_halting_benefit_targets,
+        motif_targets=torch.tensor([record.motif_multi_hot for record in records], dtype=torch.float32),
+        motif_mask=torch.tensor([record.motif_matched_puzzle for record in records], dtype=torch.bool),
     )

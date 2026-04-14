@@ -2,6 +2,7 @@ import torch
 import torch.nn.functional as F
 
 from neuralchessengine.data.schema import TraceBatch
+from neuralchessengine.data.trace_motifs import TACTICAL_MOTIF_DIM
 
 TOP_N_POLICY_TARGET_COUNT = 3
 
@@ -55,6 +56,8 @@ def collate_trace_batch(
     vocab_size: int,
     top_n_policy_indices: torch.Tensor | None = None,
     top_n_policy_mask: torch.Tensor | None = None,
+    motif_targets: torch.Tensor | None = None,
+    motif_mask: torch.Tensor | None = None,
 ) -> TraceBatch:
     if (top_n_policy_indices is None) != (top_n_policy_mask is None):
         raise ValueError("top_n_policy_indices and top_n_policy_mask must be provided together")
@@ -62,6 +65,12 @@ def collate_trace_batch(
         top_n_policy_indices, top_n_policy_mask = _default_top_n_policy_targets(policy_indices)
     _validate_top_n_policy_targets(policy_indices, top_n_policy_indices, top_n_policy_mask)
     policy_targets = F.one_hot(policy_indices, num_classes=vocab_size).to(torch.float32)
+    batch_size = policy_indices.shape[0]
+    if motif_targets is None or motif_mask is None:
+        if (motif_targets is None) != (motif_mask is None):
+            raise ValueError("motif_targets and motif_mask must be provided together")
+        motif_targets = torch.zeros((batch_size, TACTICAL_MOTIF_DIM), dtype=torch.float32, device=policy_indices.device)
+        motif_mask = torch.zeros((batch_size,), dtype=torch.bool, device=policy_indices.device)
     return TraceBatch(
         board=board,
         policy_targets=policy_targets,
@@ -74,4 +83,6 @@ def collate_trace_batch(
         collapse_targets=collapse_targets,
         uncertainty_targets=uncertainty_targets,
         halting_targets=halting_targets,
+        motif_targets=motif_targets,
+        motif_mask=motif_mask,
     )

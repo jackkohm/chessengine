@@ -18,6 +18,8 @@ class TraceBatch:
     collapse_targets: torch.Tensor
     uncertainty_targets: torch.Tensor
     halting_targets: torch.Tensor
+    motif_targets: torch.Tensor
+    motif_mask: torch.Tensor
 
     def to(self, device: torch.device) -> "TraceBatch":
         return TraceBatch(
@@ -32,4 +34,6 @@ class TraceBatch:
             collapse_targets=self.collapse_targets.to(device),
             uncertainty_targets=self.uncertainty_targets.to(device),
             halting_targets=self.halting_targets.to(device),
+            motif_targets=self.motif_targets.to(device),
+            motif_mask=self.motif_mask.to(device),
         )

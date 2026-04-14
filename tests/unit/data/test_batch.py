@@ -2,6 +2,7 @@ import torch
 
 from neuralchessengine.board.move_vocab import MOVE_VOCAB, move_to_index
 from neuralchessengine.data.schema import TraceBatch
+from neuralchessengine.data.trace_motifs import TACTICAL_MOTIF_DIM
 from neuralchessengine.data.synthetic import build_synthetic_trace_batch
 
 
@@ -19,6 +20,8 @@ def _assert_trace_batches_equal(a: TraceBatch, b: TraceBatch) -> None:
     assert torch.equal(a.collapse_targets, b.collapse_targets)
     assert torch.equal(a.uncertainty_targets, b.uncertainty_targets)
     assert torch.equal(a.halting_targets, b.halting_targets)
+    assert torch.equal(a.motif_targets, b.motif_targets)
+    assert torch.equal(a.motif_mask, b.motif_mask)
 
 
 def test_build_synthetic_trace_batch_golden_batch_size_2() -> None:
@@ -100,6 +103,9 @@ def test_synthetic_trace_batch_matches_model_contract() -> None:
     assert batch.collapse_targets.shape == (batch_size, 4)
     assert batch.uncertainty_targets.shape == (batch_size,)
     assert batch.halting_targets.shape == (batch_size,)
+    assert batch.motif_targets.shape == (batch_size, TACTICAL_MOTIF_DIM)
+    assert batch.motif_mask.shape == (batch_size,)
+    assert not batch.motif_mask.any()
 
     row_sums = batch.policy_targets.sum(dim=1)
     assert torch.allclose(row_sums, torch.ones(batch_size, dtype=torch.float32))
@@ -135,6 +141,8 @@ def test_trace_batch_to_moves_nested_tensors_to_cpu() -> None:
     assert moved.collapse_targets.device == device
     assert moved.uncertainty_targets.device == device
     assert moved.halting_targets.device == device
+    assert moved.motif_targets.device == device
+    assert moved.motif_mask.device == device
 
     assert moved.board.square_tokens.device == device
     assert moved.board.global_features.device == device

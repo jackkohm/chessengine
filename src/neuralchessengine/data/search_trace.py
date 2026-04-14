@@ -1,6 +1,6 @@
 import json
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal
 
@@ -8,6 +8,12 @@ from neuralchessengine.data.endgame_corpus import (
     EndgameCorpusRecord,
     build_endgame_tablebase_join_index,
     tablebase_join_key,
+)
+from neuralchessengine.data.trace_motifs import (
+    TACTICAL_MOTIF_DIM,
+    build_puzzle_theme_join_index,
+    encode_puzzle_themes_to_multi_hot,
+    puzzle_join_key,
 )
 
 TablebaseWdlLabel = Literal["win", "draw", "loss"]
@@ -43,6 +49,9 @@ class SearchTraceRecord:
     tb_wdl: TablebaseWdlLabel | None = None
     tb_dtm: int | None = None
     tb_dtz: int | None = None
+    # Optional tactical motif multi-hot (``TACTICAL_MOTIF_DIM``) from puzzle corpus join or JSONL.
+    motif_multi_hot: tuple[float, ...] = field(default_factory=lambda: (0.0,) * TACTICAL_MOTIF_DIM)
+    motif_matched_puzzle: bool = False
 
 
 def _principal_variations_from_payload(snapshot: dict) -> tuple[tuple[str, ...], ...]:
@@ -85,6 +94,9 @@ def search_trace_record_to_dict(record: SearchTraceRecord) -> dict:
         out["tb_dtm"] = record.tb_dtm
     if record.tb_dtz is not None:
         out["tb_dtz"] = record.tb_dtz
+    if record.motif_matched_puzzle or any(record.motif_multi_hot):
+        out["motif_multi_hot"] = list(record.motif_multi_hot)
+        out["motif_matched_puzzle"] = record.motif_matched_puzzle
     return out
 
 
@@ -108,6 +120,27 @@ def _optional_tb_int(payload: dict, key: str) -> int | None:
     return int(raw)
 
 
+def _optional_motif_multi_hot(payload: dict) -> tuple[float, ...]:
+    if "motif_multi_hot" not in payload:
+        return (0.0,) * TACTICAL_MOTIF_DIM
+    raw = payload["motif_multi_hot"]
+    if not isinstance(raw, list):
+        raise ValueError(f"motif_multi_hot must be a list, got {type(raw).__name__}")
+    out = tuple(float(x) for x in raw)
+    if len(out) != TACTICAL_MOTIF_DIM:
+        raise ValueError(f"motif_multi_hot must have length {TACTICAL_MOTIF_DIM}, got {len(out)}")
+    return out
+
+
+def _optional_motif_matched_puzzle(payload: dict, motif_multi_hot: tuple[float, ...]) -> bool:
+    if "motif_matched_puzzle" not in payload:
+        return any(motif_multi_hot)
+    raw = payload["motif_matched_puzzle"]
+    if not isinstance(raw, bool):
+        raise ValueError(f"motif_matched_puzzle must be a bool, got {type(raw).__name__}")
+    return raw
+
+
 def _optional_tb_wdl(payload: dict) -> TablebaseWdlLabel | None:
     if "tb_wdl" not in payload:
         return None
@@ -120,6 +153,36 @@ def _optional_tb_wdl(payload: dict) -> TablebaseWdlLabel | None:
     if lowered in ("win", "draw", "loss"):
         return lowered  # type: ignore[return-value]
     raise ValueError(f"tb_wdl must be one of win, draw, loss; got {raw!r}")
+
+
+def enrich_search_trace_records_with_puzzle_motifs(
+    records: Sequence[SearchTraceRecord],
+    *,
+    corpus_path: Path | None = None,
+    join_index: dict[str, tuple[str, ...]] | None = None,
+) -> list[SearchTraceRecord]:
+    """Attach ``motif_*`` fields where ``puzzle_join_key(record.fen)`` matches a puzzle CSV row."""
+    if join_index is None:
+        if corpus_path is None:
+            raise ValueError("corpus_path is required when join_index is omitted")
+        join_index = build_puzzle_theme_join_index(corpus_path)
+    index = join_index
+    out: list[SearchTraceRecord] = []
+    for rec in records:
+        key = puzzle_join_key(rec.fen)
+        themes = index.get(key)
+        if not themes:
+            out.append(rec)
+            continue
+        multi_hot = encode_puzzle_themes_to_multi_hot(themes)
+        out.append(
+            replace(
+                rec,
+                motif_multi_hot=multi_hot,
+                motif_matched_puzzle=True,
+            )
+        )
+    return out
 
 
 def enrich_search_trace_records_with_tablebase_labels(
@@ -168,6 +231,7 @@ def load_search_trace_records(path: Path) -> list[SearchTraceRecord]:
     with path.open("r", encoding="utf-8") as handle:
         for line in handle:
             payload = json.loads(line)
+            motif_multi_hot = _optional_motif_multi_hot(payload)
             records.append(
                 SearchTraceRecord(
                     fen=payload["fen"],
@@ -196,6 +260,8 @@ def load_search_trace_records(path: Path) -> list[SearchTraceRecord]:
                     tb_wdl=_optional_tb_wdl(payload),
                     tb_dtm=_optional_tb_int(payload, "tb_dtm"),
                     tb_dtz=_optional_tb_int(payload, "tb_dtz"),
+                    motif_multi_hot=motif_multi_hot,
+                    motif_matched_puzzle=_optional_motif_matched_puzzle(payload, motif_multi_hot),
                 )
             )
     return records
