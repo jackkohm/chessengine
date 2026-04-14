@@ -16,7 +16,9 @@ When ``use_research_microplan`` is enabled, inference uses
 with a **single** micro-planning invocation at the end of the recurrent budget
 (``micro_trigger`` true only when the recurrent step index reaches the configured
 maximum) and at most ``post_microplan_refinement_steps`` additional recurrent
-steps afterward. This keeps extra compute bounded and explicit.
+steps afterward. At least one refinement step is enforced in research mode so the
+returned policy logits reflect the micro-plan. This keeps extra compute bounded
+and explicit.
 """
 
 from __future__ import annotations
@@ -82,13 +84,18 @@ def run_single_position_inference(
 
     When ``use_research_microplan`` is True, runs research inference with one-shot
     micro-planning at the final recurrent step of phase 1 and optional refinement.
+    Research mode enforces at least one post-micro refinement step so the final
+    returned logits incorporate micro-plan feedback.
     """
     if max_recurrent_steps < 1:
         raise ValueError("max_recurrent_steps must be >= 1")
+    if post_microplan_refinement_steps < 0:
+        raise ValueError("post_microplan_refinement_steps must be >= 0")
 
     if use_research_microplan:
         if root_fens is None:
             raise ValueError("root_fens is required when use_research_microplan=True")
+        effective_post_microplan_refinement_steps = max(post_microplan_refinement_steps, 1)
         return research_inference_with_microplan(
             planner,
             board_batch,
@@ -99,7 +106,7 @@ def run_single_position_inference(
             halting_check=lambda _s, _o: False,
             micro_trigger=lambda step, _o: step >= max_recurrent_steps,
             uncertainty_micro_trigger_threshold=None,
-            post_microplan_refinement_steps=post_microplan_refinement_steps,
+            post_microplan_refinement_steps=effective_post_microplan_refinement_steps,
         )
 
     stop_after = halting_check

@@ -4,13 +4,52 @@ import chess
 import pytest
 import torch
 
+from neuralchessengine.board.encoding import encode_fens
 from neuralchessengine.board.move_vocab import MOVE_VOCAB, index_to_move, move_to_index
 from neuralchessengine.config import ModelConfig
 from neuralchessengine.model.recurrent import RecurrentPlanner
 from neuralchessengine.runtime.engine_move_selector import (
     ModelMoveSelector,
+    run_single_position_inference,
     uci_from_masked_policy_argmax,
 )
+
+
+def _fake_inference_result(policy_logits: torch.Tensor):
+    from neuralchessengine.model.recurrent import RecurrentOutputs
+
+    return type(
+        "R",
+        (),
+        {
+            "outputs": RecurrentOutputs(
+                policy_logits=policy_logits,
+                rank_stability_logits=torch.zeros(1, len(MOVE_VOCAB)),
+                improvement_logits=torch.zeros(1, len(MOVE_VOCAB)),
+                branch_move_logits=torch.zeros(1, 2, len(MOVE_VOCAB)),
+                branch_reply_logits=torch.zeros(1, 2, len(MOVE_VOCAB)),
+                branch_hazard_logits=torch.zeros(1, 2),
+                branch_continuation_logits=torch.zeros(1, 2, 64),
+                branch_wdl_logits=torch.zeros(1, 2, 3),
+                branch_diversity=torch.zeros(1, 2),
+                branch_uncertainty=torch.zeros(1, 2),
+                wdl_logits=torch.zeros(1, 3),
+                mate_distance_logits=torch.zeros(1, 6),
+                conversion_logits=torch.zeros(1, 4),
+                move_quality_logits=torch.zeros(1, 8),
+                collapse_logits=torch.zeros(1, 4),
+                uncertainty=torch.zeros(1, 1),
+                halting_logits=torch.zeros(1, 2),
+                halting_benefit_logits=torch.zeros(1, 2),
+                move_criticality_logits=torch.zeros(1, 1),
+                step_policy_logits=torch.zeros(1, 1, len(MOVE_VOCAB)),
+                step_rank_stability_logits=torch.zeros(1, 1, len(MOVE_VOCAB)),
+                step_improvement_logits=torch.zeros(1, 1, len(MOVE_VOCAB)),
+                step_halting_logits=torch.zeros(1, 1, 2),
+                step_halting_benefit_logits=torch.zeros(1, 1, 2),
+            )
+        },
+    )()
 
 
 def test_uci_from_masked_policy_argmax_picks_highest_legal() -> None:
@@ -65,46 +104,46 @@ def test_model_move_selector_respects_injected_policy_logits(monkeypatch: pytest
     from neuralchessengine.runtime import engine_move_selector as mod
 
     def fake_infer(_planner, batch, **kwargs):
-        from neuralchessengine.model.recurrent import RecurrentOutputs
-
-        # Minimal fields for selector (only policy_logits used)
-        return type(
-            "R",
-            (),
-            {
-                "outputs": RecurrentOutputs(
-                    policy_logits=fake_logits,
-                    rank_stability_logits=torch.zeros(1, len(MOVE_VOCAB)),
-                    improvement_logits=torch.zeros(1, len(MOVE_VOCAB)),
-                    branch_move_logits=torch.zeros(1, 2, len(MOVE_VOCAB)),
-                    branch_reply_logits=torch.zeros(1, 2, len(MOVE_VOCAB)),
-                    branch_hazard_logits=torch.zeros(1, 2),
-                    branch_continuation_logits=torch.zeros(1, 2, 64),
-                    branch_wdl_logits=torch.zeros(1, 2, 3),
-                    branch_diversity=torch.zeros(1, 2),
-                    branch_uncertainty=torch.zeros(1, 2),
-                    wdl_logits=torch.zeros(1, 3),
-                    mate_distance_logits=torch.zeros(1, 6),
-                    conversion_logits=torch.zeros(1, 4),
-                    move_quality_logits=torch.zeros(1, 8),
-                    collapse_logits=torch.zeros(1, 4),
-                    uncertainty=torch.zeros(1, 1),
-                    halting_logits=torch.zeros(1, 2),
-                    halting_benefit_logits=torch.zeros(1, 2),
-                    move_criticality_logits=torch.zeros(1, 1),
-                    step_policy_logits=torch.zeros(1, 1, len(MOVE_VOCAB)),
-                    step_rank_stability_logits=torch.zeros(1, 1, len(MOVE_VOCAB)),
-                    step_improvement_logits=torch.zeros(1, 1, len(MOVE_VOCAB)),
-                    step_halting_logits=torch.zeros(1, 1, 2),
-                    step_halting_benefit_logits=torch.zeros(1, 1, 2),
-                )
-            },
-        )()
+        return _fake_inference_result(fake_logits)
 
     monkeypatch.setattr(mod, "run_single_position_inference", fake_infer)
     planner = RecurrentPlanner(ModelConfig(num_recurrent_steps=2))
     selector = ModelMoveSelector(planner, device=torch.device("cpu"), max_recurrent_steps=2)
     assert selector.select_move(board) == want
+
+
+def test_run_single_position_inference_research_mode_enforces_refinement(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    board = chess.Board()
+    batch = encode_fens([board.fen()])
+    captured: dict[str, object] = {}
+    fake_logits = torch.full((1, len(MOVE_VOCAB)), -1e9)
+    fake_logits[0, move_to_index("e2e4")] = 0.0
+
+    from neuralchessengine.runtime import engine_move_selector as mod
+
+    def fake_research(_planner, _board_batch, root_fens, **kwargs):
+        captured["root_fens"] = root_fens
+        captured["max_recurrent_steps_before_micro"] = kwargs["max_recurrent_steps_before_micro"]
+        captured["post_microplan_refinement_steps"] = kwargs["post_microplan_refinement_steps"]
+        return _fake_inference_result(fake_logits)
+
+    monkeypatch.setattr(mod, "research_inference_with_microplan", fake_research)
+    planner = RecurrentPlanner(ModelConfig(num_recurrent_steps=2))
+    result = run_single_position_inference(
+        planner,
+        batch,
+        max_recurrent_steps=2,
+        use_research_microplan=True,
+        root_fens=[board.fen()],
+        post_microplan_refinement_steps=0,
+    )
+
+    assert captured["root_fens"] == [board.fen()]
+    assert captured["max_recurrent_steps_before_micro"] == 2
+    assert captured["post_microplan_refinement_steps"] == 1
+    assert result.outputs.policy_logits.shape == fake_logits.shape
 
 
 def test_model_move_selector_illegal_high_logit_masked_out(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -122,42 +161,9 @@ def test_model_move_selector_illegal_high_logit_masked_out(monkeypatch: pytest.M
     from neuralchessengine.runtime import engine_move_selector as mod
 
     def fake_infer(_planner, b, **kwargs):
-        from neuralchessengine.model.recurrent import RecurrentOutputs
-
         fake_logits = torch.full((1, len(MOVE_VOCAB)), -10.0)
         fake_logits[0, illegal_idx] = 100.0
-        return type(
-            "R",
-            (),
-            {
-                "outputs": RecurrentOutputs(
-                    policy_logits=fake_logits,
-                    rank_stability_logits=torch.zeros(1, len(MOVE_VOCAB)),
-                    improvement_logits=torch.zeros(1, len(MOVE_VOCAB)),
-                    branch_move_logits=torch.zeros(1, 2, len(MOVE_VOCAB)),
-                    branch_reply_logits=torch.zeros(1, 2, len(MOVE_VOCAB)),
-                    branch_hazard_logits=torch.zeros(1, 2),
-                    branch_continuation_logits=torch.zeros(1, 2, 64),
-                    branch_wdl_logits=torch.zeros(1, 2, 3),
-                    branch_diversity=torch.zeros(1, 2),
-                    branch_uncertainty=torch.zeros(1, 2),
-                    wdl_logits=torch.zeros(1, 3),
-                    mate_distance_logits=torch.zeros(1, 6),
-                    conversion_logits=torch.zeros(1, 4),
-                    move_quality_logits=torch.zeros(1, 8),
-                    collapse_logits=torch.zeros(1, 4),
-                    uncertainty=torch.zeros(1, 1),
-                    halting_logits=torch.zeros(1, 2),
-                    halting_benefit_logits=torch.zeros(1, 2),
-                    move_criticality_logits=torch.zeros(1, 1),
-                    step_policy_logits=torch.zeros(1, 1, len(MOVE_VOCAB)),
-                    step_rank_stability_logits=torch.zeros(1, 1, len(MOVE_VOCAB)),
-                    step_improvement_logits=torch.zeros(1, 1, len(MOVE_VOCAB)),
-                    step_halting_logits=torch.zeros(1, 1, 2),
-                    step_halting_benefit_logits=torch.zeros(1, 1, 2),
-                )
-            },
-        )()
+        return _fake_inference_result(fake_logits)
 
     monkeypatch.setattr(mod, "run_single_position_inference", fake_infer)
     planner = RecurrentPlanner(ModelConfig(num_recurrent_steps=2))

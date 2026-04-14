@@ -33,7 +33,7 @@ def main() -> None:
     if not board.legal_moves:
         raise SystemExit("No legal moves in position")
 
-    planner = RecurrentPlanner(ModelConfig(num_recurrent_steps=max(8, args.steps)))
+    planner = RecurrentPlanner(ModelConfig(num_recurrent_steps=args.steps))
     uci = infer_uci_move(planner, args.fen, device=torch.device("cpu"), max_recurrent_steps=args.steps)
     print(uci)
 
