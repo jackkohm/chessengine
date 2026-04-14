@@ -44,9 +44,24 @@ def branch_reply_loss(
 def branch_continuation_loss(
     branch_continuation_logits: torch.Tensor,
     branch_continuation_targets: torch.Tensor,
+    expected_bucket_count: int | None = None,
 ) -> torch.Tensor:
+    actual_bucket_count = branch_continuation_logits.shape[-1]
+    if expected_bucket_count is not None and actual_bucket_count != expected_bucket_count:
+        raise ValueError(
+            "branch continuation bucket count mismatch: "
+            f"batch labels expect {expected_bucket_count}, but model head emits {actual_bucket_count}"
+        )
+    if branch_continuation_targets.numel() > 0:
+        min_target = int(branch_continuation_targets.min().item())
+        max_target = int(branch_continuation_targets.max().item())
+        if min_target < 0 or max_target >= actual_bucket_count:
+            raise ValueError(
+                "branch continuation targets must be within the model head bucket range: "
+                f"got [{min_target}, {max_target}] for width {actual_bucket_count}"
+            )
     return F.cross_entropy(
-        branch_continuation_logits.reshape(-1, branch_continuation_logits.shape[-1]),
+        branch_continuation_logits.reshape(-1, actual_bucket_count),
         branch_continuation_targets.reshape(-1),
     )
 
@@ -86,6 +101,7 @@ def search_trace_total_loss(outputs, batch):
     branch_continuation = branch_continuation_loss(
         outputs.branch_continuation_logits,
         batch.branch_continuation_targets,
+        expected_bucket_count=getattr(batch, "branch_continuation_bucket_count", None),
     )
     branch_wdl = torch.stack(
         [

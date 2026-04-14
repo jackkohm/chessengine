@@ -26,6 +26,7 @@ class SearchTraceBatch:
     branch_reply_legal_masks: torch.Tensor
     branch_hazard_targets: torch.Tensor
     branch_continuation_targets: torch.Tensor
+    branch_continuation_bucket_count: int
     branch_wdl_targets: torch.Tensor
     branch_diversity_targets: torch.Tensor
     branch_uncertainty_targets: torch.Tensor
@@ -50,6 +51,7 @@ class SearchTraceBatch:
             branch_reply_legal_masks=self.branch_reply_legal_masks.to(device),
             branch_hazard_targets=self.branch_hazard_targets.to(device),
             branch_continuation_targets=self.branch_continuation_targets.to(device),
+            branch_continuation_bucket_count=self.branch_continuation_bucket_count,
             branch_wdl_targets=self.branch_wdl_targets.to(device),
             branch_diversity_targets=self.branch_diversity_targets.to(device),
             branch_uncertainty_targets=self.branch_uncertainty_targets.to(device),
@@ -274,6 +276,7 @@ def build_search_trace_batch(
         branch_reply_legal_masks=branch_reply_legal_masks,
         branch_hazard_targets=branch_hazard_targets,
         branch_continuation_targets=branch_continuation_targets,
+        branch_continuation_bucket_count=branch_continuation_buckets,
         branch_wdl_targets=branch_wdl_targets,
         branch_diversity_targets=branch_diversity_targets,
         branch_uncertainty_targets=_branch_uncertainty_targets(branch_wdl_targets),
