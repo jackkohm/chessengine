@@ -15,6 +15,7 @@ class PretrainOutputs:
     material_summary_logits: torch.Tensor
     king_safety_logits: torch.Tensor
     repetition_logits: torch.Tensor
+    next_move_logits: torch.Tensor
 
 
 class RepresentationPretrainer(nn.Module):
@@ -28,6 +29,7 @@ class RepresentationPretrainer(nn.Module):
         self.material_summary_head = nn.Linear(config.d_model, 10 * 9)
         self.king_safety_head = nn.Linear(config.d_model, 2 * 5)
         self.repetition_head = nn.Linear(config.d_model, 3)
+        self.next_move_head = nn.Linear(config.d_model, config.move_vocab_size)
 
     def forward(self, board) -> PretrainOutputs:
         tokens = self.embedder(board)
@@ -41,4 +43,5 @@ class RepresentationPretrainer(nn.Module):
             material_summary_logits=self.material_summary_head(pooled).view(pooled.shape[0], 10, 9),
             king_safety_logits=self.king_safety_head(pooled).view(pooled.shape[0], 2, 5),
             repetition_logits=self.repetition_head(pooled),
+            next_move_logits=self.next_move_head(pooled),
         )
