@@ -29,8 +29,8 @@ class RepresentationPretrainer(nn.Module):
 
     def forward(self, board) -> PretrainOutputs:
         tokens = self.embedder(board)
-        encoded = self.trunk(tokens)
-        square_tokens = encoded[:, 1:]
+        encoded = self.trunk(tokens, padding_mask=board.padding_mask())
+        square_tokens = encoded[:, 1:65]
         pooled = encoded[:, 0]
         return PretrainOutputs(
             masked_square_logits=self.masked_square_head(square_tokens),

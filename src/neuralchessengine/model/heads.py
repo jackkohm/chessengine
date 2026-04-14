@@ -86,6 +86,6 @@ class BaselinePlanner(nn.Module):
 
     def forward(self, board) -> PlannerOutputs:
         tokens = self.embedder(board)
-        encoded = self.trunk(tokens)
+        encoded = self.trunk(tokens, padding_mask=board.padding_mask())
         pooled = encoded[:, 0]
         return self.heads(pooled, board.legal_move_mask)

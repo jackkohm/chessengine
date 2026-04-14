@@ -37,8 +37,8 @@ class PlannerStep(nn.Module):
         self.trunk = TransformerTrunk(config)
         self.heads = OutputHeads(config)
 
-    def forward(self, latent: torch.Tensor, legal_move_mask: torch.Tensor):
-        encoded = self.trunk(latent)
+    def forward(self, latent: torch.Tensor, legal_move_mask: torch.Tensor, padding_mask: torch.Tensor):
+        encoded = self.trunk(latent, padding_mask=padding_mask)
         pooled = encoded[:, 0]
         outputs = self.heads(pooled, legal_move_mask)
         return latent + encoded, outputs
@@ -53,9 +53,10 @@ class RecurrentPlanner(nn.Module):
 
     def forward(self, board) -> RecurrentOutputs:
         latent = self.embedder(board)
+        padding_mask = board.padding_mask()
         step_outputs = []
         for _ in range(self.num_recurrent_steps):
-            latent, outputs = self.step(latent, board.legal_move_mask)
+            latent, outputs = self.step(latent, board.legal_move_mask, padding_mask)
             step_outputs.append(outputs)
 
         last = step_outputs[-1]

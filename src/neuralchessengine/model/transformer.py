@@ -16,5 +16,5 @@ class TransformerTrunk(nn.Module):
         self.encoder = nn.TransformerEncoder(layer, num_layers=config.num_layers)
         self.norm = nn.LayerNorm(config.d_model)
 
-    def forward(self, tokens):
-        return self.norm(self.encoder(tokens))
+    def forward(self, tokens, padding_mask=None):
+        return self.norm(self.encoder(tokens, src_key_padding_mask=padding_mask))

@@ -27,13 +27,20 @@ def test_representation_pretrainer_routes_pooled_and_square_tokens_to_different_
             super().__init__()
             self.output = output
 
-        def forward(self, _):
+        def forward(self, *args, **kwargs):
             return self.output
+
+    class DummyBoard:
+        def __init__(self, seq_len: int) -> None:
+            self._padding_mask = torch.zeros(1, seq_len, dtype=torch.bool)
+
+        def padding_mask(self) -> torch.Tensor:
+            return self._padding_mask
 
     config = ModelConfig(d_model=1, num_heads=1, ffn_dim=4)
     model = RepresentationPretrainer(config)
-    dummy_tokens = torch.zeros(1, 65, 1, dtype=torch.float32)
-    encoded = torch.full((1, 65, 1), 2.0, dtype=torch.float32)
+    dummy_tokens = torch.zeros(1, config.seq_len, 1, dtype=torch.float32)
+    encoded = torch.full((1, config.seq_len, 1), 2.0, dtype=torch.float32)
     encoded[:, 0, 0] = 1.0
     model.embedder = ConstantModule(dummy_tokens)
     model.trunk = ConstantModule(encoded)
@@ -44,7 +51,7 @@ def test_representation_pretrainer_routes_pooled_and_square_tokens_to_different_
         model.legal_move_head.weight[0, 0] = 1.0
         model.attack_map_head.weight[0, 0] = 1.0
 
-    outputs = model(object())
+    outputs = model(DummyBoard(config.seq_len))
 
     assert outputs.legal_move_logits[0, 0].item() == 1.0
     assert outputs.masked_square_logits[0, 0, 0].item() == 2.0

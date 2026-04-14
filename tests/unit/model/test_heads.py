@@ -45,6 +45,9 @@ def test_terminal_position_raises_clear_error() -> None:
         square_tokens=torch.zeros(1, 64, dtype=torch.long),
         global_features=torch.zeros(1, 15, dtype=torch.float32),
         legal_move_mask=torch.zeros(1, len(MOVE_VOCAB), dtype=torch.bool),
+        history_tokens=torch.zeros(1, ModelConfig().history_len, dtype=torch.long),
+        history_mask=torch.zeros(1, ModelConfig().history_len, dtype=torch.bool),
+        history_irreversible=torch.zeros(1, ModelConfig().history_len, dtype=torch.bool),
     )
     with pytest.raises(ValueError, match="Policy head requires"):
         model(board)
