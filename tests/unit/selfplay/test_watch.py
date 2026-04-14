@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import chess
 import torch
 
@@ -6,7 +8,9 @@ from neuralchessengine.config import ModelConfig
 from neuralchessengine.model.recurrent import RecurrentPlanner
 from neuralchessengine.runtime.planner_checkpoint import save_recurrent_planner_checkpoint
 from neuralchessengine.selfplay.watch import (
+    checkpoint_labels,
     format_move_log,
+    load_model_match_selectors,
     load_model_move_selector_from_checkpoint,
 )
 
@@ -51,6 +55,40 @@ def test_load_model_move_selector_from_checkpoint_respects_explicit_steps(tmp_pa
 
     assert selector.max_recurrent_steps == 1
     assert selector.history_len == 6
+
+
+def test_load_model_match_selectors_reuses_loaded_planner_for_same_checkpoint(tmp_path) -> None:
+    cfg = _tiny_config()
+    torch.manual_seed(13)
+    planner = RecurrentPlanner(cfg)
+    ckpt = tmp_path / "planner.pt"
+    save_recurrent_planner_checkpoint(planner, ckpt, model_config=cfg)
+
+    white, black = load_model_match_selectors(
+        white_checkpoint=ckpt,
+        black_checkpoint=ckpt,
+        device=torch.device("cpu"),
+        white_max_recurrent_steps=1,
+        black_max_recurrent_steps=2,
+        history_len=6,
+    )
+
+    assert white.planner is black.planner
+    assert white.max_recurrent_steps == 1
+    assert black.max_recurrent_steps == 2
+    assert white.history_len == 6
+    assert black.history_len == 6
+
+
+def test_checkpoint_labels_use_shortest_readable_unique_suffix() -> None:
+    labels = checkpoint_labels(
+        [
+            Path("/models/white/planner.pt"),
+            Path("/models/black/planner.pt"),
+        ]
+    )
+
+    assert labels == ["white/planner", "black/planner"]
 
 
 def test_format_move_log_emits_move_number_san_and_uci() -> None:

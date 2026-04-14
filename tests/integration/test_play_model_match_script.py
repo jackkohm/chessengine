@@ -10,6 +10,7 @@ from pathlib import Path
 
 import chess
 import chess.pgn
+import pytest
 import torch
 
 from neuralchessengine.config import ModelConfig
@@ -81,8 +82,8 @@ def test_play_model_match_script_with_shared_checkpoint_outputs_move_log_and_pgn
 def test_play_model_match_script_accepts_side_specific_checkpoints_steps_and_fen(
     tmp_path: Path,
 ) -> None:
-    white_ckpt = tmp_path / "white_side.pt"
-    black_ckpt = tmp_path / "black_side.pt"
+    white_ckpt = tmp_path / "white" / "planner.pt"
+    black_ckpt = tmp_path / "black" / "planner.pt"
     _write_checkpoint(white_ckpt, seed=2)
     _write_checkpoint(black_ckpt, seed=3)
     start_fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
@@ -114,6 +115,8 @@ def test_play_model_match_script_accepts_side_specific_checkpoints_steps_and_fen
 
     assert proc.returncode == 0, (proc.stdout, proc.stderr)
     out = proc.stdout
+    assert "White: white/planner" in out
+    assert "Black: black/planner" in out
     assert re.search(r"^1\.\.\. .+ \([a-h][1-8][a-h][1-8][qrbn]?\)$", out, re.MULTILINE)
     assert "Result: *" in out
     assert "Termination: max_plies" in out
@@ -121,9 +124,48 @@ def test_play_model_match_script_accepts_side_specific_checkpoints_steps_and_fen
     pgn_text = out.split("PGN:\n", 1)[1]
     game = chess.pgn.read_game(StringIO(pgn_text))
     assert game is not None
-    assert game.headers["White"] == "white_side"
-    assert game.headers["Black"] == "black_side"
+    assert game.headers["White"] == "white/planner"
+    assert game.headers["Black"] == "black/planner"
     assert game.headers["SetUp"] == "1"
     assert game.headers["FEN"] == start_fen
     assert game.headers["Result"] == "*"
     assert len(list(game.mainline_moves())) == 1
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (
+            ["--checkpoint", "missing.pt"],
+            "Planner checkpoint not found:",
+        ),
+        (
+            ["--checkpoint", "shared.pt", "--device", "not-a-real-device"],
+            "Invalid device string:",
+        ),
+    ],
+)
+def test_play_model_match_script_reports_operator_errors_without_traceback(
+    tmp_path: Path,
+    args: list[str],
+    message: str,
+) -> None:
+    ckpt = tmp_path / "shared.pt"
+    _write_checkpoint(ckpt, seed=5)
+    resolved_args = [str(ckpt) if arg == "shared.pt" else arg for arg in args]
+
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts" / "play_model_match.py"),
+            *resolved_args,
+        ],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert proc.returncode != 0
+    assert message in proc.stderr
+    assert "Traceback" not in proc.stderr

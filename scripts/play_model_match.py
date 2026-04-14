@@ -13,7 +13,7 @@ import chess
 import torch
 
 from neuralchessengine.selfplay import SelfPlayConfig, game_history_to_pgn_string, play_selfplay_game
-from neuralchessengine.selfplay.watch import format_move_log, load_model_move_selector_from_checkpoint
+from neuralchessengine.selfplay.watch import checkpoint_labels, format_move_log, load_model_match_selectors
 
 
 def _resolve_checkpoint(
@@ -32,10 +32,6 @@ def _resolve_checkpoint(
 
 def _resolve_steps(*, shared_steps: int | None, side_steps: int | None) -> int | None:
     return side_steps if side_steps is not None else shared_steps
-
-
-def _checkpoint_label(path: Path) -> str:
-    return path.stem
 
 
 def main() -> None:
@@ -72,19 +68,15 @@ def main() -> None:
         side_checkpoint=args.black_checkpoint,
         side_name="black",
     )
-    device = torch.device(args.device)
 
     try:
-        white = load_model_move_selector_from_checkpoint(
-            white_checkpoint,
+        device = torch.device(args.device)
+        white, black = load_model_match_selectors(
+            white_checkpoint=white_checkpoint,
+            black_checkpoint=black_checkpoint,
             device=device,
-            max_recurrent_steps=_resolve_steps(shared_steps=args.steps, side_steps=args.white_steps),
-            history_len=args.history_len,
-        )
-        black = load_model_move_selector_from_checkpoint(
-            black_checkpoint,
-            device=device,
-            max_recurrent_steps=_resolve_steps(shared_steps=args.steps, side_steps=args.black_steps),
+            white_max_recurrent_steps=_resolve_steps(shared_steps=args.steps, side_steps=args.white_steps),
+            black_max_recurrent_steps=_resolve_steps(shared_steps=args.steps, side_steps=args.black_steps),
             history_len=args.history_len,
         )
         outcome = play_selfplay_game(
@@ -92,11 +84,10 @@ def main() -> None:
             black,
             config=SelfPlayConfig(start_fen=args.fen, max_plies=args.max_plies),
         )
-    except ValueError as exc:
-        raise SystemExit(str(exc)) from exc
+    except (FileNotFoundError, RuntimeError, TypeError, ValueError) as exc:
+        raise SystemExit(f"error: {exc}") from None
 
-    white_label = _checkpoint_label(white_checkpoint)
-    black_label = _checkpoint_label(black_checkpoint)
+    white_label, black_label = checkpoint_labels([white_checkpoint, black_checkpoint])
     pgn = game_history_to_pgn_string(
         outcome.history,
         result=outcome.result,
