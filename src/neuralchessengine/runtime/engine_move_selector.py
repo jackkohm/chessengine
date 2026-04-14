@@ -210,10 +210,17 @@ def infer_uci_move(
     When ``limits`` is set, recurrent/micro-plan knobs come from
     :func:`~neuralchessengine.runtime.uci_compute_mapping.uci_compute_limits_to_model_inference`
     (``max_recurrent_steps`` is used only as ``default_steps`` for that mapper).
+    Explicit research overrides are rejected in that mode so the call cannot
+    silently ignore them.
     """
     dev = device or torch.device("cpu")
     board = chess.Board(fen)
     if limits is not None:
+        if use_research_microplan or post_microplan_refinement_steps != 0:
+            raise ValueError(
+                "infer_uci_move does not combine ComputeLimits with explicit research overrides; "
+                "adjust the limits mapping instead"
+            )
         return select_uci_move_with_limits(
             planner,
             board,

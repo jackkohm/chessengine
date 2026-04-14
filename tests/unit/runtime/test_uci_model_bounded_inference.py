@@ -83,3 +83,25 @@ def test_run_uci_session_model_selector_receives_parsed_limits(
     assert "bestmove" in stdout.getvalue()
     assert captured
     assert captured[-1]["max_recurrent_steps"] == 5
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "match"),
+    [
+        ({"use_research_microplan": True}, "explicit research overrides"),
+        ({"post_microplan_refinement_steps": 2}, "explicit research overrides"),
+    ],
+)
+def test_infer_uci_move_with_limits_rejects_explicit_research_overrides(
+    kwargs: dict[str, Any],
+    match: str,
+) -> None:
+    planner = RecurrentPlanner(ModelConfig(num_recurrent_steps=4))
+    with pytest.raises(ValueError, match=match):
+        ems_mod.infer_uci_move(
+            planner,
+            chess.STARTING_FEN,
+            device=torch.device("cpu"),
+            limits=ComputeLimits(depth=2),
+            **kwargs,
+        )
