@@ -28,6 +28,7 @@ class PlannerOutputs:
     halting_logits: torch.Tensor
     halting_benefit_logits: torch.Tensor
     move_criticality_logits: torch.Tensor
+    motif_logits: torch.Tensor
 
 
 class OutputHeads(nn.Module):
@@ -57,6 +58,7 @@ class OutputHeads(nn.Module):
         # Two scalars: halting (stability) and halting benefit / rank-regret supervision.
         self.halting_head = nn.Linear(config.d_model, 2)
         self.move_criticality_head = nn.Linear(config.d_model, 1)
+        self.motif_head = nn.Linear(config.d_model, config.motif_dim)
 
     def forward(self, pooled, legal_move_mask) -> PlannerOutputs:
         if not legal_move_mask.any(dim=-1).all():
@@ -76,6 +78,7 @@ class OutputHeads(nn.Module):
         )
         branch_wdl = self.branch_wdl_head(pooled).view(pooled.shape[0], self.num_branches, 3)
         halt = self.halting_head(pooled)
+        motif_logits = self.motif_head(pooled)
         return PlannerOutputs(
             policy_logits=masked_policy,
             rank_stability_logits=self.rank_stability_head(pooled),
@@ -96,6 +99,7 @@ class OutputHeads(nn.Module):
             halting_logits=halt[:, 0],
             halting_benefit_logits=halt[:, 1],
             move_criticality_logits=self.move_criticality_head(pooled).squeeze(-1),
+            motif_logits=motif_logits,
         )
 
 

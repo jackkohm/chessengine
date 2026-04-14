@@ -79,11 +79,15 @@ def test_adaptive_preserves_output_shapes_and_matches_fixed_forward() -> None:
     assert out.step_halting_logits.shape == ref_out.step_halting_logits.shape
     assert out.step_rank_stability_logits.shape == ref_out.step_rank_stability_logits.shape
     assert out.step_improvement_logits.shape == ref_out.step_improvement_logits.shape
+    assert out.motif_logits.shape == ref_out.motif_logits.shape
+    assert out.step_motif_logits.shape == ref_out.step_motif_logits.shape
     assert torch.allclose(out.policy_logits, ref_out.policy_logits)
     assert torch.allclose(out.step_policy_logits, ref_out.step_policy_logits)
     assert torch.allclose(out.halting_logits, ref_out.halting_logits)
     assert torch.allclose(out.halting_benefit_logits, ref_out.halting_benefit_logits)
     assert torch.allclose(out.move_criticality_logits, ref_out.move_criticality_logits)
+    assert torch.allclose(out.motif_logits, ref_out.motif_logits)
+    assert torch.allclose(out.step_motif_logits, ref_out.step_motif_logits)
 
 
 def test_default_halting_threshold_stops_early(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -101,11 +105,11 @@ def test_default_halting_threshold_stops_early(monkeypatch: pytest.MonkeyPatch) 
     ):
         latent2, outputs = real_forward(latent, legal_move_mask, padding_mask)
         step_calls[0] += 1
+        dev = outputs.halting_logits.device
+        if step_calls[0] == 1:
+            return latent2, replace(outputs, halting_logits=torch.tensor([-20.0], device=dev))
         if step_calls[0] == 2:
-            return latent2, replace(
-                outputs,
-                halting_logits=torch.tensor([20.0], device=outputs.halting_logits.device),
-            )
+            return latent2, replace(outputs, halting_logits=torch.tensor([20.0], device=dev))
         return latent2, outputs
 
     monkeypatch.setattr(

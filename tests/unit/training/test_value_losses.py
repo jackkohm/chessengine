@@ -2,6 +2,7 @@ from types import SimpleNamespace
 
 import torch
 
+from neuralchessengine.data.trace_motifs import TACTICAL_MOTIF_DIM
 from neuralchessengine.training.losses import total_loss
 from neuralchessengine.training.search_trace import search_trace_total_loss
 
@@ -71,6 +72,7 @@ def test_total_loss_and_search_trace_loss_report_extended_value_components() -> 
             halting_benefit_logits=torch.tensor([-20.0], dtype=torch.float32),
             move_criticality_logits=torch.tensor([-20.0], dtype=torch.float32),
             step_halting_benefit_logits=torch.tensor([[0.0], [-20.0]], dtype=torch.float32),
+            motif_logits=torch.zeros((1, TACTICAL_MOTIF_DIM), dtype=torch.float32),
         ),
         SimpleNamespace(
             **batch.__dict__,
@@ -109,6 +111,8 @@ def test_total_loss_and_search_trace_loss_report_extended_value_components() -> 
             halting_benefit_targets=torch.tensor([0.0], dtype=torch.float32),
             move_criticality_targets=torch.tensor([0.0], dtype=torch.float32),
             step_halting_benefit_targets=torch.tensor([[0.0], [0.0]], dtype=torch.float32),
+            motif_targets=torch.zeros((1, TACTICAL_MOTIF_DIM), dtype=torch.float32),
+            motif_mask=torch.zeros((1,), dtype=torch.bool),
         ),
     )
 
@@ -120,6 +124,7 @@ def test_total_loss_and_search_trace_loss_report_extended_value_components() -> 
     assert "branch_wdl_loss" in trace_metrics
     assert "branch_diversity_loss" in trace_metrics
     assert "branch_uncertainty_loss" in trace_metrics
+    assert "motif_loss" in trace_metrics
     assert "move_criticality_loss" in trace_metrics
     assert "mate_distance_loss" in trace_metrics
     assert "conversion_loss" in trace_metrics

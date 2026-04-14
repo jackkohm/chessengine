@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from neuralchessengine.board.move_vocab import MOVE_VOCAB
+from neuralchessengine.data.trace_motifs import TACTICAL_MOTIF_DIM
 
 
 @dataclass(frozen=True)
@@ -23,3 +24,4 @@ class ModelConfig:
     conversion_bins: int = 4
     num_branches: int = 2
     branch_continuation_buckets: int = 64
+    motif_dim: int = TACTICAL_MOTIF_DIM

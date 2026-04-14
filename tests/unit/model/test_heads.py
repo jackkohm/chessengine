@@ -2,6 +2,7 @@ import pytest
 import torch
 
 from neuralchessengine.board.move_vocab import MOVE_VOCAB
+from neuralchessengine.data.trace_motifs import TACTICAL_MOTIF_DIM
 from neuralchessengine.board.state import BoardBatch
 from neuralchessengine.config import ModelConfig
 from neuralchessengine.data.synthetic import build_synthetic_trace_batch
@@ -17,6 +18,7 @@ def test_baseline_model_emits_policy_and_distributional_values() -> None:
     assert outputs.wdl_logits.shape == (2, 3)
     assert outputs.move_quality_logits.shape == (2, 8)
     assert outputs.collapse_logits.shape == (2, 4)
+    assert outputs.motif_logits.shape == (2, TACTICAL_MOTIF_DIM)
 
 
 def test_policy_logits_finite_on_legal_moves() -> None:

@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import pytest
 import torch
 
+from neuralchessengine.data.trace_motifs import TACTICAL_MOTIF_DIM
 from neuralchessengine.training.search_trace import recurrent_policy_loss, search_trace_total_loss
 
 
@@ -77,6 +78,7 @@ def test_search_trace_total_loss_is_finite_and_reports_component_sum() -> None:
         ),
         step_halting_logits=torch.tensor([[0.0], [20.0], [-20.0]], dtype=torch.float32),
         step_halting_benefit_logits=torch.tensor([[0.0], [-20.0], [-20.0]], dtype=torch.float32),
+        motif_logits=torch.zeros((1, TACTICAL_MOTIF_DIM), dtype=torch.float32),
     )
     batch = SimpleNamespace(
         board=SimpleNamespace(legal_move_mask=legal),
@@ -127,6 +129,8 @@ def test_search_trace_total_loss_is_finite_and_reports_component_sum() -> None:
         halting_benefit_targets=torch.tensor([0.0], dtype=torch.float32),
         move_criticality_targets=torch.tensor([0.5], dtype=torch.float32),
         step_halting_benefit_targets=torch.tensor([[0.0], [0.0], [0.0]], dtype=torch.float32),
+        motif_targets=torch.zeros((1, TACTICAL_MOTIF_DIM), dtype=torch.float32),
+        motif_mask=torch.zeros((1,), dtype=torch.bool),
     )
 
     step_policy = recurrent_policy_loss(outputs.step_policy_logits, batch.step_policy_targets)
@@ -163,6 +167,7 @@ def test_search_trace_total_loss_is_finite_and_reports_component_sum() -> None:
         + metrics["halting_benefit_loss"]
         + metrics["move_criticality_loss"]
         + metrics["step_halting_benefit_loss"]
+        + metrics["motif_loss"]
     )
 
     assert torch.isfinite(step_policy)
@@ -215,6 +220,7 @@ def test_search_trace_total_loss_rejects_branch_continuation_bucket_mismatch() -
         ),
         step_halting_logits=torch.tensor([[0.0], [20.0]], dtype=torch.float32),
         step_halting_benefit_logits=torch.tensor([[0.0], [-20.0]], dtype=torch.float32),
+        motif_logits=torch.zeros((1, TACTICAL_MOTIF_DIM), dtype=torch.float32),
     )
     batch = SimpleNamespace(
         board=SimpleNamespace(legal_move_mask=torch.tensor([[True, False, True]])),
@@ -249,6 +255,8 @@ def test_search_trace_total_loss_rejects_branch_continuation_bucket_mismatch() -
         halting_benefit_targets=torch.tensor([0.0], dtype=torch.float32),
         move_criticality_targets=torch.tensor([0.5], dtype=torch.float32),
         step_halting_benefit_targets=torch.tensor([[0.0], [0.0]], dtype=torch.float32),
+        motif_targets=torch.zeros((1, TACTICAL_MOTIF_DIM), dtype=torch.float32),
+        motif_mask=torch.zeros((1,), dtype=torch.bool),
     )
 
     with pytest.raises(ValueError, match="branch continuation bucket count"):

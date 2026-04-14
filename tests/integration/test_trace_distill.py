@@ -29,6 +29,7 @@ EXPECTED_TRACE_DISTILL_METRICS = (
     "halting_loss",
     "halting_benefit_loss",
     "move_criticality_loss",
+    "motif_loss",
     "step_halting_benefit_loss",
     "mean_halting_benefit_target",
     "mean_move_criticality_target",

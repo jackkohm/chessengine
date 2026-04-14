@@ -46,11 +46,13 @@ def _recurrent_outputs_from_steps(step_outputs: list[PlannerOutputs]) -> Recurre
         halting_logits=last.halting_logits,
         halting_benefit_logits=last.halting_benefit_logits,
         move_criticality_logits=last.move_criticality_logits,
+        motif_logits=last.motif_logits,
         step_policy_logits=torch.stack([output.policy_logits for output in step_outputs], dim=0),
         step_rank_stability_logits=torch.stack([output.rank_stability_logits for output in step_outputs], dim=0),
         step_improvement_logits=torch.stack([output.improvement_logits for output in step_outputs], dim=0),
         step_halting_logits=torch.stack([output.halting_logits for output in step_outputs], dim=0),
         step_halting_benefit_logits=torch.stack([output.halting_benefit_logits for output in step_outputs], dim=0),
+        step_motif_logits=torch.stack([output.motif_logits for output in step_outputs], dim=0),
     )
 
 

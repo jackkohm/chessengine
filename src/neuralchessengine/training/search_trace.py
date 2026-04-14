@@ -42,6 +42,17 @@ def step_halting_logits_loss(
     return F.binary_cross_entropy_with_logits(logits[valid_mask], targets[valid_mask])
 
 
+def motif_supervision_loss(
+    logits: torch.Tensor,
+    targets: torch.Tensor,
+    mask: torch.Tensor,
+) -> torch.Tensor:
+    """Multi-label BCE for tactical motif slots; only batch rows with ``mask`` contribute."""
+    if not mask.any():
+        return (logits * 0).sum()
+    return F.binary_cross_entropy_with_logits(logits[mask], targets[mask])
+
+
 def halting_benefit_mse_loss(logits: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
     """MSE between sigmoid(logits) and bounded [0, 1] rank-regret / benefit targets."""
     return F.mse_loss(torch.sigmoid(logits), targets)
@@ -208,6 +219,7 @@ def search_trace_total_loss(outputs, batch):
     collapse = soft_cross_entropy(outputs.collapse_logits, batch.collapse_targets)
     uncertainty = F.mse_loss(outputs.uncertainty, batch.uncertainty_targets)
     halting = F.binary_cross_entropy_with_logits(outputs.halting_logits, batch.halting_targets)
+    motif = motif_supervision_loss(outputs.motif_logits, batch.motif_targets, batch.motif_mask)
     loss = (
         policy
         + step_policy
@@ -233,6 +245,7 @@ def search_trace_total_loss(outputs, batch):
         + collapse
         + uncertainty
         + halting
+        + motif
     )
     return loss, {
         "loss": loss.detach(),
@@ -262,4 +275,5 @@ def search_trace_total_loss(outputs, batch):
         "collapse_loss": collapse.detach(),
         "uncertainty_loss": uncertainty.detach(),
         "halting_loss": halting.detach(),
+        "motif_loss": motif.detach(),
     }

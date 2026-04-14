@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 import torch
 
+from neuralchessengine.data.trace_motifs import TACTICAL_MOTIF_DIM
 from neuralchessengine.training.losses import soft_cross_entropy
 from neuralchessengine.training.search_trace import recurrent_policy_loss, search_trace_total_loss
 
@@ -97,6 +98,7 @@ def test_search_trace_total_loss_includes_step_recurrent_metrics() -> None:
         halting_benefit_logits=torch.tensor([-20.0], dtype=torch.float32),
         move_criticality_logits=torch.tensor([-20.0], dtype=torch.float32),
         step_halting_benefit_logits=torch.tensor([[0.0], [-20.0], [-20.0]], dtype=torch.float32),
+        motif_logits=torch.zeros((1, TACTICAL_MOTIF_DIM), dtype=torch.float32),
     )
     batch = SimpleNamespace(
         board=SimpleNamespace(legal_move_mask=legal),
@@ -135,6 +137,8 @@ def test_search_trace_total_loss_includes_step_recurrent_metrics() -> None:
         halting_benefit_targets=torch.tensor([0.0], dtype=torch.float32),
         move_criticality_targets=torch.tensor([0.0], dtype=torch.float32),
         step_halting_benefit_targets=torch.tensor([[0.0], [0.0], [0.0]], dtype=torch.float32),
+        motif_targets=torch.zeros((1, TACTICAL_MOTIF_DIM), dtype=torch.float32),
+        motif_mask=torch.zeros((1,), dtype=torch.bool),
     )
 
     loss, metrics = search_trace_total_loss(outputs, batch)
@@ -172,5 +176,6 @@ def test_search_trace_total_loss_includes_step_recurrent_metrics() -> None:
         + metrics["collapse_loss"]
         + metrics["uncertainty_loss"]
         + metrics["halting_loss"]
+        + metrics["motif_loss"]
     )
     assert torch.allclose(loss.detach(), component_sum)

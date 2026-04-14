@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import torch
 import torch.nn.functional as F
 
+from neuralchessengine.data.trace_motifs import TACTICAL_MOTIF_DIM
 from neuralchessengine.training.losses import soft_cross_entropy
 from neuralchessengine.training.search_trace import branch_move_loss, search_trace_total_loss
 
@@ -82,6 +83,7 @@ def test_search_trace_total_loss_reports_branch_components() -> None:
         ),
         step_halting_logits=torch.tensor([[0.0], [20.0]], dtype=torch.float32),
         step_halting_benefit_logits=torch.tensor([[0.0], [-20.0]], dtype=torch.float32),
+        motif_logits=torch.zeros((1, TACTICAL_MOTIF_DIM), dtype=torch.float32),
     )
     batch = SimpleNamespace(
         board=SimpleNamespace(legal_move_mask=torch.tensor([[True, True, True]])),
@@ -118,6 +120,8 @@ def test_search_trace_total_loss_reports_branch_components() -> None:
         halting_benefit_targets=torch.tensor([0.0], dtype=torch.float32),
         move_criticality_targets=torch.tensor([0.0], dtype=torch.float32),
         step_halting_benefit_targets=torch.tensor([[0.0], [0.0]], dtype=torch.float32),
+        motif_targets=torch.zeros((1, TACTICAL_MOTIF_DIM), dtype=torch.float32),
+        motif_mask=torch.zeros((1,), dtype=torch.bool),
     )
 
     loss, metrics = search_trace_total_loss(outputs, batch)
