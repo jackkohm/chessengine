@@ -54,6 +54,8 @@ def search_trace_total_loss(outputs, batch):
     branch_moves = branch_move_loss(outputs.branch_move_logits, batch.branch_move_targets)
     branch_hazard = F.mse_loss(outputs.branch_hazard_logits, batch.branch_hazard_targets)
     wdl = soft_cross_entropy(outputs.wdl_logits, batch.wdl_targets)
+    mate_distance = soft_cross_entropy(outputs.mate_distance_logits, batch.mate_distance_targets)
+    conversion = soft_cross_entropy(outputs.conversion_logits, batch.conversion_targets)
     move_quality = soft_cross_entropy(outputs.move_quality_logits, batch.move_quality_targets)
     collapse = soft_cross_entropy(outputs.collapse_logits, batch.collapse_targets)
     uncertainty = F.mse_loss(outputs.uncertainty, batch.uncertainty_targets)
@@ -66,6 +68,8 @@ def search_trace_total_loss(outputs, batch):
         + branch_moves
         + branch_hazard
         + wdl
+        + mate_distance
+        + conversion
         + move_quality
         + collapse
         + uncertainty
@@ -80,6 +84,8 @@ def search_trace_total_loss(outputs, batch):
         "branch_move_loss": branch_moves.detach(),
         "branch_hazard_loss": branch_hazard.detach(),
         "wdl_loss": wdl.detach(),
+        "mate_distance_loss": mate_distance.detach(),
+        "conversion_loss": conversion.detach(),
         "move_quality_loss": move_quality.detach(),
         "collapse_loss": collapse.detach(),
         "uncertainty_loss": uncertainty.detach(),

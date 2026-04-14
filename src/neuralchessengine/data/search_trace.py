@@ -21,6 +21,8 @@ class SearchTraceRecord:
     snapshots: tuple[SearchSnapshot, ...]
     branches: tuple[SearchBranch, ...]
     wdl: tuple[float, float, float]
+    mate_distance: tuple[float, ...]
+    conversion: tuple[float, ...]
     move_quality: tuple[float, ...]
     collapse: tuple[float, ...]
 
@@ -48,6 +50,8 @@ def load_search_trace_records(path: Path) -> list[SearchTraceRecord]:
                         for branch in payload["branches"]
                     ),
                     wdl=tuple(payload["wdl"]),
+                    mate_distance=tuple(payload["mate_distance"]),
+                    conversion=tuple(payload["conversion"]),
                     move_quality=tuple(payload["move_quality"]),
                     collapse=tuple(payload["collapse"]),
                 )

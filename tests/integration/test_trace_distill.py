@@ -13,6 +13,8 @@ def test_trace_distillation_runs_one_step_on_fixture() -> None:
         "improvement_loss",
         "branch_move_loss",
         "branch_hazard_loss",
+        "mate_distance_loss",
+        "conversion_loss",
     ):
         assert math.isfinite(metrics[key])
         assert metrics[key] > 0.0

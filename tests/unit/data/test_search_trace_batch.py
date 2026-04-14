@@ -40,6 +40,8 @@ def test_build_search_trace_batch_rejects_mismatched_budget_schedules() -> None:
         ),
         branches=records[1].branches,
         wdl=records[1].wdl,
+        mate_distance=records[1].mate_distance,
+        conversion=records[1].conversion,
         move_quality=records[1].move_quality,
         collapse=records[1].collapse,
     )

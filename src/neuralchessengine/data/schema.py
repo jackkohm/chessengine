@@ -10,6 +10,8 @@ class TraceBatch:
     board: BoardBatch
     policy_targets: torch.Tensor
     wdl_targets: torch.Tensor
+    mate_distance_targets: torch.Tensor
+    conversion_targets: torch.Tensor
     move_quality_targets: torch.Tensor
     collapse_targets: torch.Tensor
     uncertainty_targets: torch.Tensor
@@ -20,6 +22,8 @@ class TraceBatch:
             board=self.board.to(device),
             policy_targets=self.policy_targets.to(device),
             wdl_targets=self.wdl_targets.to(device),
+            mate_distance_targets=self.mate_distance_targets.to(device),
+            conversion_targets=self.conversion_targets.to(device),
             move_quality_targets=self.move_quality_targets.to(device),
             collapse_targets=self.collapse_targets.to(device),
             uncertainty_targets=self.uncertainty_targets.to(device),

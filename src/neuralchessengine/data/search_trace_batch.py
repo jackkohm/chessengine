@@ -21,6 +21,8 @@ class SearchTraceBatch:
     branch_move_targets: torch.Tensor
     branch_hazard_targets: torch.Tensor
     wdl_targets: torch.Tensor
+    mate_distance_targets: torch.Tensor
+    conversion_targets: torch.Tensor
     move_quality_targets: torch.Tensor
     collapse_targets: torch.Tensor
     uncertainty_targets: torch.Tensor
@@ -37,6 +39,8 @@ class SearchTraceBatch:
             branch_move_targets=self.branch_move_targets.to(device),
             branch_hazard_targets=self.branch_hazard_targets.to(device),
             wdl_targets=self.wdl_targets.to(device),
+            mate_distance_targets=self.mate_distance_targets.to(device),
+            conversion_targets=self.conversion_targets.to(device),
             move_quality_targets=self.move_quality_targets.to(device),
             collapse_targets=self.collapse_targets.to(device),
             uncertainty_targets=self.uncertainty_targets.to(device),
@@ -176,6 +180,8 @@ def build_search_trace_batch(
         branch_move_targets=branch_move_targets,
         branch_hazard_targets=branch_hazard_targets,
         wdl_targets=torch.tensor([record.wdl for record in records], dtype=torch.float32),
+        mate_distance_targets=torch.tensor([record.mate_distance for record in records], dtype=torch.float32),
+        conversion_targets=torch.tensor([record.conversion for record in records], dtype=torch.float32),
         move_quality_targets=torch.tensor([record.move_quality for record in records], dtype=torch.float32),
         collapse_targets=torch.tensor([record.collapse for record in records], dtype=torch.float32),
         uncertainty_targets=_derive_uncertainty_targets(selected_snapshots),

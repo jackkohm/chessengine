@@ -24,6 +24,8 @@ def test_total_loss_equals_sum_of_reported_components() -> None:
     outputs = SimpleNamespace(
         policy_logits=torch.tensor([[2.0, 0.0, float("-inf")]], dtype=torch.float32),
         wdl_logits=torch.tensor([[0.3, -0.2, 0.1]], dtype=torch.float32),
+        mate_distance_logits=torch.tensor([[0.4, -0.1, 0.0, 0.2, -0.3, 0.1]], dtype=torch.float32),
+        conversion_logits=torch.tensor([[0.2, 0.1, -0.4, 0.0]], dtype=torch.float32),
         move_quality_logits=torch.tensor([[0.1, 0.2]], dtype=torch.float32),
         collapse_logits=torch.tensor([[0.5, -0.4]], dtype=torch.float32),
         uncertainty=torch.tensor([0.25], dtype=torch.float32),
@@ -32,6 +34,8 @@ def test_total_loss_equals_sum_of_reported_components() -> None:
     batch = SimpleNamespace(
         policy_targets=torch.tensor([[1.0, 0.0, 0.0]], dtype=torch.float32),
         wdl_targets=torch.tensor([[0.7, 0.2, 0.1]], dtype=torch.float32),
+        mate_distance_targets=torch.tensor([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]], dtype=torch.float32),
+        conversion_targets=torch.tensor([[0.0, 1.0, 0.0, 0.0]], dtype=torch.float32),
         move_quality_targets=torch.tensor([[0.0, 1.0]], dtype=torch.float32),
         collapse_targets=torch.tensor([[1.0, 0.0]], dtype=torch.float32),
         uncertainty_targets=torch.tensor([0.5], dtype=torch.float32),
@@ -42,6 +46,8 @@ def test_total_loss_equals_sum_of_reported_components() -> None:
     component_sum = (
         metrics["policy_loss"]
         + metrics["wdl_loss"]
+        + metrics["mate_distance_loss"]
+        + metrics["conversion_loss"]
         + metrics["move_quality_loss"]
         + metrics["collapse_loss"]
         + metrics["uncertainty_loss"]

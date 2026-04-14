@@ -18,3 +18,5 @@ def test_load_search_trace_records_parses_multi_budget_jsonl_fixture() -> None:
     assert records[0].branches[0].move == "c7c5"
     assert records[0].branches[0].hazard == 0.10
     assert records[1].branches[1].move == "g2g4"
+    assert records[0].mate_distance == (0, 0, 0, 1, 0, 0)
+    assert records[1].conversion == (1, 0, 0, 0)

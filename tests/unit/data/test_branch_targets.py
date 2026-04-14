@@ -29,6 +29,8 @@ def test_search_trace_batch_rejects_illegal_branch_moves() -> None:
             records[0].branches[1],
         ),
         wdl=records[0].wdl,
+        mate_distance=records[0].mate_distance,
+        conversion=records[0].conversion,
         move_quality=records[0].move_quality,
         collapse=records[0].collapse,
     )

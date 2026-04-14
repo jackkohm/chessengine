@@ -15,6 +15,8 @@ class PlannerOutputs:
     branch_move_logits: torch.Tensor
     branch_hazard_logits: torch.Tensor
     wdl_logits: torch.Tensor
+    mate_distance_logits: torch.Tensor
+    conversion_logits: torch.Tensor
     move_quality_logits: torch.Tensor
     collapse_logits: torch.Tensor
     uncertainty: torch.Tensor
@@ -31,6 +33,8 @@ class OutputHeads(nn.Module):
         self.branch_move_head = nn.Linear(config.d_model, config.num_branches * config.move_vocab_size)
         self.branch_hazard_head = nn.Linear(config.d_model, config.num_branches)
         self.wdl_head = nn.Linear(config.d_model, 3)
+        self.mate_distance_head = nn.Linear(config.d_model, config.mate_distance_bins)
+        self.conversion_head = nn.Linear(config.d_model, config.conversion_bins)
         self.move_quality_head = nn.Linear(config.d_model, config.move_quality_bins)
         self.collapse_head = nn.Linear(config.d_model, config.collapse_bins)
         self.uncertainty_head = nn.Linear(config.d_model, 1)
@@ -53,6 +57,8 @@ class OutputHeads(nn.Module):
             branch_move_logits=masked_branch_moves,
             branch_hazard_logits=self.branch_hazard_head(pooled),
             wdl_logits=self.wdl_head(pooled),
+            mate_distance_logits=self.mate_distance_head(pooled),
+            conversion_logits=self.conversion_head(pooled),
             move_quality_logits=self.move_quality_head(pooled),
             collapse_logits=self.collapse_head(pooled),
             uncertainty=torch.nn.functional.softplus(self.uncertainty_head(pooled)).squeeze(-1),

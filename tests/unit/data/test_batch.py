@@ -11,6 +11,8 @@ def _assert_trace_batches_equal(a: TraceBatch, b: TraceBatch) -> None:
     assert torch.equal(a.board.legal_move_mask, b.board.legal_move_mask)
     assert torch.equal(a.policy_targets, b.policy_targets)
     assert torch.equal(a.wdl_targets, b.wdl_targets)
+    assert torch.equal(a.mate_distance_targets, b.mate_distance_targets)
+    assert torch.equal(a.conversion_targets, b.conversion_targets)
     assert torch.equal(a.move_quality_targets, b.move_quality_targets)
     assert torch.equal(a.collapse_targets, b.collapse_targets)
     assert torch.equal(a.uncertainty_targets, b.uncertainty_targets)
@@ -32,6 +34,24 @@ def test_build_synthetic_trace_batch_golden_batch_size_2() -> None:
         dtype=torch.float32,
     )
     assert torch.equal(batch.wdl_targets, expected_wdl)
+
+    expected_mate_distance = torch.tensor(
+        [
+            [0.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
+        ],
+        dtype=torch.float32,
+    )
+    assert torch.equal(batch.mate_distance_targets, expected_mate_distance)
+
+    expected_conversion = torch.tensor(
+        [
+            [0.0, 1.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0, 0.0],
+        ],
+        dtype=torch.float32,
+    )
+    assert torch.equal(batch.conversion_targets, expected_conversion)
 
     expected_move_quality = torch.tensor(
         [
@@ -65,6 +85,8 @@ def test_synthetic_trace_batch_matches_model_contract() -> None:
     assert batch.board.square_tokens.shape == (batch_size, 64)
     assert batch.policy_targets.shape == (batch_size, len(MOVE_VOCAB))
     assert batch.wdl_targets.shape == (batch_size, 3)
+    assert batch.mate_distance_targets.shape == (batch_size, 6)
+    assert batch.conversion_targets.shape == (batch_size, 4)
     assert batch.move_quality_targets.shape == (batch_size, 8)
     assert batch.collapse_targets.shape == (batch_size, 4)
     assert batch.uncertainty_targets.shape == (batch_size,)
@@ -96,6 +118,8 @@ def test_trace_batch_to_moves_nested_tensors_to_cpu() -> None:
 
     assert moved.policy_targets.device == device
     assert moved.wdl_targets.device == device
+    assert moved.mate_distance_targets.device == device
+    assert moved.conversion_targets.device == device
     assert moved.move_quality_targets.device == device
     assert moved.collapse_targets.device == device
     assert moved.uncertainty_targets.device == device
