@@ -52,3 +52,19 @@ def test_play_selfplay_game_rejects_illegal_move_from_selector() -> None:
         assert "illegal" in str(exc).lower() or "not legal" in str(exc).lower()
     else:
         raise AssertionError("expected ValueError for illegal selector move")
+
+
+def test_play_selfplay_game_reports_terminal_start_position_with_zero_plies() -> None:
+    terminal_start_fen = "7k/6Q1/6K1/8/8/8/8/8 b - - 0 1"
+    assert chess.Board(terminal_start_fen).is_checkmate()
+
+    outcome = play_selfplay_game(
+        ScriptedMoveSelector([]),
+        ScriptedMoveSelector([]),
+        config=SelfPlayConfig(start_fen=terminal_start_fen, max_plies=0),
+    )
+
+    assert outcome.history == GameHistory(start_fen=terminal_start_fen, moves=())
+    assert outcome.result == "1-0"
+    assert outcome.termination == "checkmate"
+    assert outcome.ply_count == 0

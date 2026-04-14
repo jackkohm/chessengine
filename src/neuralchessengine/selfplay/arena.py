@@ -31,6 +31,15 @@ def _termination_after_game_over(board: chess.Board) -> str:
     return "draw"
 
 
+def _terminal_outcome(board: chess.Board, *, start_fen: str, moves: list[str]) -> SelfPlayOutcome:
+    return SelfPlayOutcome(
+        history=GameHistory(start_fen=start_fen, moves=tuple(moves)),
+        result=board.result(),
+        termination=_termination_after_game_over(board),
+        ply_count=len(moves),
+    )
+
+
 def play_selfplay_game(
     white: MoveSelector,
     black: MoveSelector,
@@ -46,17 +55,10 @@ def play_selfplay_game(
     board = chess.Board(cfg.start_fen)
     moves: list[str] = []
 
-    for _ in range(cfg.max_plies):
-        if board.is_game_over():
-            res = board.result()
-            term = _termination_after_game_over(board)
-            return SelfPlayOutcome(
-                history=GameHistory(start_fen=cfg.start_fen, moves=tuple(moves)),
-                result=res,
-                termination=term,
-                ply_count=len(moves),
-            )
+    if board.is_game_over():
+        return _terminal_outcome(board, start_fen=cfg.start_fen, moves=moves)
 
+    for _ in range(cfg.max_plies):
         selector = white if board.turn else black
         uci = selector.select_move(board)
         move = chess.Move.from_uci(uci)
@@ -64,6 +66,9 @@ def play_selfplay_game(
             raise ValueError(f"illegal move {uci!r} for position {board.fen()}")
         board.push(move)
         moves.append(uci)
+
+        if board.is_game_over():
+            return _terminal_outcome(board, start_fen=cfg.start_fen, moves=moves)
 
     return SelfPlayOutcome(
         history=GameHistory(start_fen=cfg.start_fen, moves=tuple(moves)),

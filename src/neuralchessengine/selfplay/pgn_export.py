@@ -17,6 +17,9 @@ def game_history_to_pgn_string(
     if headers:
         for key, value in headers.items():
             game.headers[key] = value
+    if history.start_fen != chess.STARTING_FEN:
+        game.headers["SetUp"] = "1"
+        game.headers["FEN"] = history.start_fen
 
     board = chess.Board(history.start_fen)
     node = game
