@@ -70,3 +70,45 @@ def test_build_search_trace_supervised_batch_rejects_illegal_deepest_top_move() 
 
     with pytest.raises(ValueError, match="deepest top-ranked move e2e4 is illegal"):
         build_search_trace_supervised_batch([illegal])
+
+
+def test_build_search_trace_supervised_batch_rejects_illegal_earlier_top_move() -> None:
+    record = load_search_trace_records(FIXTURE_PATH)[0]
+    illegal = SearchTraceRecord(
+        fen=record.fen,
+        snapshots=(
+            SearchSnapshot(budget=record.snapshots[0].budget, ranked_moves=("e2e4", "e7e5", "c7c5")),
+            record.snapshots[1],
+            record.snapshots[2],
+        ),
+        branches=record.branches,
+        wdl=record.wdl,
+        mate_distance=record.mate_distance,
+        conversion=record.conversion,
+        move_quality=record.move_quality,
+        collapse=record.collapse,
+    )
+
+    with pytest.raises(ValueError, match="top-ranked move e2e4 is illegal"):
+        build_search_trace_supervised_batch([illegal])
+
+
+def test_build_search_trace_supervised_batch_rejects_invalid_earlier_top_move() -> None:
+    record = load_search_trace_records(FIXTURE_PATH)[0]
+    invalid = SearchTraceRecord(
+        fen=record.fen,
+        snapshots=(
+            SearchSnapshot(budget=record.snapshots[0].budget, ranked_moves=("not-a-move", "e7e5", "c7c5")),
+            record.snapshots[1],
+            record.snapshots[2],
+        ),
+        branches=record.branches,
+        wdl=record.wdl,
+        mate_distance=record.mate_distance,
+        conversion=record.conversion,
+        move_quality=record.move_quality,
+        collapse=record.collapse,
+    )
+
+    with pytest.raises(ValueError, match="top-ranked move not-a-move is not valid UCI"):
+        build_search_trace_supervised_batch([invalid])

@@ -22,12 +22,22 @@ def _selected_snapshots(record: SearchTraceRecord):
     return record.snapshots
 
 
-def _deepest_policy_index(record: SearchTraceRecord, selected_snapshots) -> int:
-    deepest_top_move = selected_snapshots[-1].ranked_moves[0]
+def _validate_top_ranked_moves(record: SearchTraceRecord, selected_snapshots) -> None:
     legal_moves = {move.uci() for move in chess.Board(record.fen).legal_moves}
-    if deepest_top_move not in legal_moves:
-        raise ValueError(f"deepest top-ranked move {deepest_top_move} is illegal for trace position {record.fen}")
-    return move_to_index(deepest_top_move)
+    final_snapshot_idx = len(selected_snapshots) - 1
+    for snapshot_idx, snapshot in enumerate(selected_snapshots):
+        top_move = snapshot.ranked_moves[0]
+        label = "deepest top-ranked move" if snapshot_idx == final_snapshot_idx else "top-ranked move"
+        try:
+            chess.Move.from_uci(top_move)
+        except ValueError as exc:
+            raise ValueError(f"{label} {top_move} is not valid UCI for trace position {record.fen}") from exc
+        if top_move not in legal_moves:
+            raise ValueError(f"{label} {top_move} is illegal for trace position {record.fen}")
+
+
+def _deepest_policy_index(record: SearchTraceRecord, selected_snapshots) -> int:
+    return move_to_index(selected_snapshots[-1].ranked_moves[0])
 
 
 def _uncertainty_target(selected_snapshots) -> float:
@@ -45,6 +55,8 @@ def build_search_trace_supervised_batch(records: list[SearchTraceRecord]) -> Tra
         raise ValueError("build_search_trace_supervised_batch requires at least one record")
 
     selected_snapshots = [_selected_snapshots(record) for record in records]
+    for record, snapshots in zip(records, selected_snapshots):
+        _validate_top_ranked_moves(record, snapshots)
     policy_indices = torch.tensor(
         [_deepest_policy_index(record, snapshots) for record, snapshots in zip(records, selected_snapshots)],
         dtype=torch.long,
