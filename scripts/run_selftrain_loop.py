@@ -13,7 +13,7 @@ bootstrap_local_src()
 import chess
 
 from neuralchessengine.config import ModelConfig
-from neuralchessengine.training.selftrain_loop import SelfTrainLoopConfig, run_selftrain_loop
+from neuralchessengine.training.selftrain_loop import DEFAULT_LEARNING_RATE, SelfTrainLoopConfig, run_selftrain_loop
 
 
 def _model_config_overrides_from_args(args: argparse.Namespace) -> dict[str, object]:
@@ -50,7 +50,15 @@ def _build_parser() -> argparse.ArgumentParser:
         default="planner",
         help="Self-play move source for fresh games",
     )
-    parser.add_argument("--learning-rate", type=float, default=1e-3, help="AdamW learning rate")
+    parser.add_argument(
+        "--learning-rate",
+        type=float,
+        default=None,
+        help=(
+            "AdamW learning rate "
+            f"(fresh runs default to {DEFAULT_LEARNING_RATE:g}; resumed runs keep checkpoint LR unless set)"
+        ),
+    )
     parser.add_argument("--device", type=str, default="cpu", help='Torch device, e.g. "cpu" or "cuda:0"')
     parser.add_argument(
         "--resume",
@@ -123,6 +131,7 @@ def main() -> None:
         "planner_checkpoint": str(args.planner_checkpoint),
         "round_metrics": str(args.round_metrics),
         "effective_model_config": records[-1]["effective_model_config"] if records else None,
+        "effective_learning_rates": records[-1]["effective_learning_rates"] if records else None,
         "last_round": records[-1] if records else None,
     }
     print(json.dumps(summary, indent=2))

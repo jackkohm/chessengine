@@ -284,3 +284,104 @@ def test_run_selftrain_loop_resume_restores_buffer_round_numbers_and_seed_progre
 
     lines = [json.loads(line) for line in metrics_path.read_text().splitlines()]
     assert [line["round_index"] for line in lines] == [1, 2]
+
+
+def test_run_selftrain_loop_resume_applies_requested_learning_rate_and_records_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import neuralchessengine.training.selftrain_loop as mod
+
+    cfg = _tiny_config()
+    restored_pretrainer = RepresentationPretrainer(cfg)
+    checkpoint_optimizer = build_optimizer(restored_pretrainer, learning_rate=5e-4)
+    checkpoint_optimizer_state = checkpoint_optimizer.state_dict()
+    setattr(restored_pretrainer, "_checkpoint_model_config", cfg)
+    setattr(
+        restored_pretrainer,
+        "_checkpoint_training_state",
+        {
+            "format_version": 1,
+            "completed_rounds": 1,
+            "buffer_capacity": 8,
+            "recent_games": [
+                {
+                    "history": {
+                        "start_fen": chess.STARTING_FEN,
+                        "moves": ["e2e4", "e7e5"],
+                    },
+                    "result": "*",
+                    "termination": "max_plies",
+                    "ply_count": 2,
+                }
+            ],
+            "optimizer_state_dict": checkpoint_optimizer_state,
+        },
+    )
+
+    captured: dict[str, object] = {}
+
+    def fake_load_pretrainer(path: str | Path, *, device: torch.device | str) -> RepresentationPretrainer:
+        return restored_pretrainer
+
+    def fake_save_pretrainer(
+        pretrainer: RepresentationPretrainer,
+        path: str | Path,
+        *,
+        model_config: ModelConfig,
+        training_state: dict[str, object] | None = None,
+    ) -> None:
+        captured["saved_training_state"] = training_state
+
+    def fake_export_latest_planner(*args, **kwargs) -> None:
+        return None
+
+    def fake_run_round(
+        model,
+        optimizer,
+        buffer,
+        white,
+        black,
+        *,
+        joint_weights,
+        device,
+        model_config,
+        train_config,
+    ) -> SelfPlayJointTrainRoundResult:
+        captured["effective_lr_during_round"] = optimizer.param_groups[0]["lr"]
+        return SelfPlayJointTrainRoundResult(
+            metrics={"loss": 1.5, "masked_square_loss": 0.25},
+            mix_meta=None,
+        )
+
+    monkeypatch.setattr(mod, "load_representation_pretrainer_checkpoint", fake_load_pretrainer)
+    monkeypatch.setattr(mod, "save_representation_pretrainer_checkpoint", fake_save_pretrainer)
+    monkeypatch.setattr(mod, "_export_latest_planner", fake_export_latest_planner)
+    monkeypatch.setattr(mod, "run_selfplay_joint_train_round_detailed", fake_run_round)
+
+    loop_config = SelfTrainLoopConfig(
+        rounds=1,
+        new_games_per_round=0,
+        batch_size=1,
+        replay_slots=1,
+        max_plies=8,
+        selector_mode="first-legal",
+        mask_probability=0.0,
+        learning_rate=2.5e-4,
+    )
+
+    records = run_selftrain_loop(
+        model_config=cfg,
+        loop_config=loop_config,
+        pretrainer_checkpoint_path=tmp_path / "pretrainer.pt",
+        planner_checkpoint_path=tmp_path / "planner.pt",
+        round_metrics_path=tmp_path / "rounds.jsonl",
+        device=torch.device("cpu"),
+        resume=True,
+    )
+
+    assert captured["effective_lr_during_round"] == pytest.approx(2.5e-4)
+    saved_training_state = captured["saved_training_state"]
+    assert saved_training_state is not None
+    assert saved_training_state["optimizer_state_dict"]["param_groups"][0]["lr"] == pytest.approx(2.5e-4)
+    assert records[0]["effective_learning_rates"] == pytest.approx([2.5e-4])

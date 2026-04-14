@@ -34,6 +34,7 @@ from neuralchessengine.training.train_step import build_optimizer
 
 SelectorMode = Literal["first-legal", "planner"]
 TRAINING_STATE_FORMAT_VERSION = 1
+DEFAULT_LEARNING_RATE = 1e-3
 
 
 class FirstLegalMove:
@@ -51,7 +52,7 @@ class SelfTrainLoopConfig:
     max_plies: int = 16
     mask_probability: float = 0.1
     selector_mode: SelectorMode = "first-legal"
-    learning_rate: float = 1e-3
+    learning_rate: float | None = None
     sampling_seed: int = 0
     joint_batch_seed: int = 1
     replay_sampling_seed: int | None = None
@@ -73,7 +74,7 @@ class SelfTrainLoopConfig:
             raise ValueError("max_plies must be non-negative")
         if not 0.0 <= self.mask_probability <= 1.0:
             raise ValueError("mask_probability must be in [0, 1]")
-        if self.learning_rate <= 0:
+        if self.learning_rate is not None and self.learning_rate <= 0:
             raise ValueError("learning_rate must be positive")
         if self.buffer_capacity is not None and self.buffer_capacity < 1:
             raise ValueError("buffer_capacity must be at least 1")
@@ -185,6 +186,19 @@ def _serialize_training_state(
         "recent_games": [_serialize_outcome(outcome) for outcome in buffer.as_tuple()],
         "optimizer_state_dict": optimizer.state_dict(),
     }
+
+
+def _optimizer_learning_rates(optimizer) -> list[float]:
+    return [float(group["lr"]) for group in optimizer.param_groups]
+
+
+def _set_optimizer_learning_rate(optimizer, learning_rate: float) -> None:
+    for group in optimizer.param_groups:
+        group["lr"] = learning_rate
+
+
+def _initial_learning_rate(loop_config: SelfTrainLoopConfig) -> float:
+    return loop_config.learning_rate if loop_config.learning_rate is not None else DEFAULT_LEARNING_RATE
 
 
 def _restore_training_state(
@@ -369,6 +383,7 @@ def _round_record(
     loop_config: SelfTrainLoopConfig,
     train_config: BoundedSelfPlayJointConfig,
     active_model_config: ModelConfig,
+    optimizer,
     buffered_games: int,
     metrics: dict[str, float],
     mix_meta: object | None,
@@ -382,6 +397,7 @@ def _round_record(
         "batch_size": train_config.batch_size,
         "new_games_per_round": train_config.new_games_per_round,
         "effective_model_config": asdict(active_model_config),
+        "effective_learning_rates": _optimizer_learning_rates(optimizer),
         "train_seeds": {
             "sampling_seed": train_config.sampling_seed,
             "joint_batch_seed": train_config.joint_batch_seed,
@@ -439,17 +455,19 @@ def run_selftrain_loop(
             model_config_overrides=model_config_overrides,
         )
         active_model_config = checkpoint_model_config
-        optimizer = build_optimizer(pretrainer, learning_rate=loop_config.learning_rate)
+        optimizer = build_optimizer(pretrainer, learning_rate=_initial_learning_rate(loop_config))
         completed_rounds, buffer, buffer_capacity = _restore_training_state(
             pretrainer,
             loop_config=loop_config,
             optimizer=optimizer,
         )
+        if loop_config.learning_rate is not None:
+            _set_optimizer_learning_rate(optimizer, loop_config.learning_rate)
     else:
         active_model_config = model_config or ModelConfig()
         pretrainer = RepresentationPretrainer(active_model_config).to(dev)
         setattr(pretrainer, "_checkpoint_model_config", active_model_config)
-        optimizer = build_optimizer(pretrainer, learning_rate=loop_config.learning_rate)
+        optimizer = build_optimizer(pretrainer, learning_rate=_initial_learning_rate(loop_config))
         buffer_capacity = loop_config.effective_buffer_capacity()
         buffer = RecentGamesBuffer(buffer_capacity)
         completed_rounds = 0
@@ -492,6 +510,7 @@ def run_selftrain_loop(
             loop_config=loop_config,
             train_config=train_config,
             active_model_config=active_model_config,
+            optimizer=optimizer,
             buffered_games=len(buffer),
             metrics=result.metrics,
             mix_meta=result.mix_meta,
