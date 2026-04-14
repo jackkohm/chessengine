@@ -7,6 +7,7 @@ import torch
 from neuralchessengine.board.encoding import encode_fens
 from neuralchessengine.board.move_vocab import MOVE_VOCAB, index_to_move, move_to_index
 from neuralchessengine.config import ModelConfig
+from neuralchessengine.data.motif_constants import TACTICAL_MOTIF_DIM
 from neuralchessengine.model.recurrent import RecurrentPlanner
 from neuralchessengine.runtime.engine_move_selector import (
     ModelMoveSelector,
@@ -42,11 +43,13 @@ def _fake_inference_result(policy_logits: torch.Tensor):
                 halting_logits=torch.zeros(1, 2),
                 halting_benefit_logits=torch.zeros(1, 2),
                 move_criticality_logits=torch.zeros(1, 1),
+                motif_logits=torch.zeros((1, TACTICAL_MOTIF_DIM)),
                 step_policy_logits=torch.zeros(1, 1, len(MOVE_VOCAB)),
                 step_rank_stability_logits=torch.zeros(1, 1, len(MOVE_VOCAB)),
                 step_improvement_logits=torch.zeros(1, 1, len(MOVE_VOCAB)),
                 step_halting_logits=torch.zeros(1, 1, 2),
                 step_halting_benefit_logits=torch.zeros(1, 1, 2),
+                step_motif_logits=torch.zeros((1, 1, TACTICAL_MOTIF_DIM)),
             )
         },
     )()
