@@ -14,8 +14,11 @@ def test_recurrent_planner_returns_per_step_policy_and_halting_traces() -> None:
     assert outputs.step_policy_logits.shape == (3, 2, batch.legal_move_mask.shape[1])
     assert outputs.uncertainty.shape == (2,)
     assert outputs.step_halting_logits.shape == (3, 2)
+    assert outputs.halting_benefit_logits.shape == (2,)
+    assert outputs.step_halting_benefit_logits.shape == (3, 2)
     assert torch.equal(outputs.policy_logits, outputs.step_policy_logits[-1])
     assert torch.equal(outputs.halting_logits, outputs.step_halting_logits[-1])
+    assert torch.equal(outputs.halting_benefit_logits, outputs.step_halting_benefit_logits[-1])
 
     repeated_legal_mask = batch.legal_move_mask.unsqueeze(0).expand_as(outputs.step_policy_logits)
     assert torch.isfinite(outputs.step_policy_logits[repeated_legal_mask]).all()

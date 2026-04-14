@@ -42,6 +42,22 @@ def step_halting_logits_loss(
     return F.binary_cross_entropy_with_logits(logits[valid_mask], targets[valid_mask])
 
 
+def halting_benefit_mse_loss(logits: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+    """MSE between sigmoid(logits) and bounded [0, 1] rank-regret / benefit targets."""
+    return F.mse_loss(torch.sigmoid(logits), targets)
+
+
+def step_halting_benefit_mse_loss(
+    logits: torch.Tensor,
+    targets: torch.Tensor,
+    valid_mask: torch.Tensor,
+) -> torch.Tensor:
+    if not valid_mask.any():
+        return (logits * 0).sum()
+    pred = torch.sigmoid(logits[valid_mask])
+    return F.mse_loss(pred, targets[valid_mask])
+
+
 def branch_move_loss(branch_move_logits: torch.Tensor, branch_move_targets: torch.Tensor) -> torch.Tensor:
     losses = [
         soft_cross_entropy(branch_move_logits[:, branch_idx, :], branch_move_targets[:, branch_idx, :])
@@ -152,6 +168,15 @@ def search_trace_total_loss(outputs, batch):
         batch.step_halting_targets,
         batch.step_halting_mask,
     )
+    halting_benefit = halting_benefit_mse_loss(
+        outputs.halting_benefit_logits,
+        batch.halting_benefit_targets,
+    )
+    step_halting_benefit = step_halting_benefit_mse_loss(
+        outputs.step_halting_benefit_logits,
+        batch.step_halting_benefit_targets,
+        batch.step_halting_mask,
+    )
     branch_moves = branch_move_loss(outputs.branch_move_logits, batch.branch_move_targets)
     branch_reply = branch_reply_loss(
         outputs.branch_reply_logits,
@@ -187,6 +212,8 @@ def search_trace_total_loss(outputs, batch):
         + step_rank_stability
         + step_improvement
         + step_halting
+        + halting_benefit
+        + step_halting_benefit
         + branch_moves
         + branch_reply
         + branch_hazard
@@ -211,6 +238,9 @@ def search_trace_total_loss(outputs, batch):
         "step_rank_stability_loss": step_rank_stability.detach(),
         "step_improvement_loss": step_improvement.detach(),
         "step_halting_loss": step_halting.detach(),
+        "halting_benefit_loss": halting_benefit.detach(),
+        "step_halting_benefit_loss": step_halting_benefit.detach(),
+        "mean_halting_benefit_target": batch.halting_benefit_targets.mean().detach(),
         "branch_move_loss": branch_moves.detach(),
         "branch_reply_loss": branch_reply.detach(),
         "branch_hazard_loss": branch_hazard.detach(),

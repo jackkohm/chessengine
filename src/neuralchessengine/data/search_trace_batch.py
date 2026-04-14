@@ -41,8 +41,10 @@ class SearchTraceBatch:
     collapse_targets: torch.Tensor
     uncertainty_targets: torch.Tensor
     halting_targets: torch.Tensor
+    halting_benefit_targets: torch.Tensor
     step_halting_targets: torch.Tensor
     step_halting_mask: torch.Tensor
+    step_halting_benefit_targets: torch.Tensor
 
     def to(self, device: torch.device) -> "SearchTraceBatch":
         return SearchTraceBatch(
@@ -72,8 +74,10 @@ class SearchTraceBatch:
             collapse_targets=self.collapse_targets.to(device),
             uncertainty_targets=self.uncertainty_targets.to(device),
             halting_targets=self.halting_targets.to(device),
+            halting_benefit_targets=self.halting_benefit_targets.to(device),
             step_halting_targets=self.step_halting_targets.to(device),
             step_halting_mask=self.step_halting_mask.to(device),
+            step_halting_benefit_targets=self.step_halting_benefit_targets.to(device),
         )
 
 
@@ -120,6 +124,52 @@ def _derive_halting_targets(selected_snapshots) -> torch.Tensor:
         else:
             values.append(float(snapshots[-1].ranked_moves[0] == snapshots[-2].ranked_moves[0]))
     return torch.tensor(values, dtype=torch.float32)
+
+
+def _rank_in_ranked_moves(ranked_moves: tuple[str, ...], move: str) -> int:
+    try:
+        return ranked_moves.index(move)
+    except ValueError:
+        return len(ranked_moves)
+
+
+def _derive_halting_benefit_targets(selected_snapshots) -> torch.Tensor:
+    """Bounded [0, 1] benefit of search: normalized rank improvement for the max-budget top move.
+
+    For each trace, let m be ``snapshots[-1].ranked_moves[0]``. Compare its rank at the
+    shallowest vs deepest snapshot in the selected prefix, divided by the maximum rank
+    offset possible on the first snapshot's list (``len(ranked_moves) - 1``, at least 1).
+    This is the regret avoided by running search to the end of the trace (for that move).
+    """
+    values = []
+    for snapshots in selected_snapshots:
+        if len(snapshots) < 2:
+            values.append(0.0)
+            continue
+        champion = snapshots[-1].ranked_moves[0]
+        r_first = _rank_in_ranked_moves(snapshots[0].ranked_moves, champion)
+        r_last = _rank_in_ranked_moves(snapshots[-1].ranked_moves, champion)
+        span = max(1, len(snapshots[0].ranked_moves) - 1)
+        raw = (r_first - r_last) / span
+        values.append(float(max(0.0, min(1.0, raw))))
+    return torch.tensor(values, dtype=torch.float32)
+
+
+def _derive_step_halting_benefit(selected_snapshots: list, num_steps: int) -> torch.Tensor:
+    """Per-step marginal benefit for the eventual champion move (adjacent budget snapshots)."""
+    batch_size = len(selected_snapshots)
+    targets = torch.zeros(num_steps, batch_size, dtype=torch.float32)
+    for b, snaps in enumerate(selected_snapshots):
+        if len(snaps) < 2:
+            continue
+        champion = snaps[-1].ranked_moves[0]
+        for t in range(1, min(num_steps, len(snaps))):
+            r_from = _rank_in_ranked_moves(snaps[t - 1].ranked_moves, champion)
+            r_to = _rank_in_ranked_moves(snaps[t].ranked_moves, champion)
+            span = max(1, len(snaps[t - 1].ranked_moves) - 1)
+            raw = (r_from - r_to) / span
+            targets[t, b] = float(max(0.0, min(1.0, raw)))
+    return targets
 
 
 def _rank_maps(selected_snapshots):
@@ -342,6 +392,7 @@ def build_search_trace_batch(
     board = encode_fens([record.fen for record in records])
     policy_targets, step_policy_targets, step_policy_mask = _policy_targets(selected_snapshots, num_recurrent_steps)
     step_halting_targets, step_halting_mask = _derive_step_halting(selected_snapshots, num_recurrent_steps)
+    step_halting_benefit_targets = _derive_step_halting_benefit(selected_snapshots, num_recurrent_steps)
 
     return SearchTraceBatch(
         board=board,
@@ -370,6 +421,8 @@ def build_search_trace_batch(
         collapse_targets=torch.tensor([record.collapse for record in records], dtype=torch.float32),
         uncertainty_targets=_derive_uncertainty_targets(selected_snapshots),
         halting_targets=_derive_halting_targets(selected_snapshots),
+        halting_benefit_targets=_derive_halting_benefit_targets(selected_snapshots),
         step_halting_targets=step_halting_targets,
         step_halting_mask=step_halting_mask,
+        step_halting_benefit_targets=step_halting_benefit_targets,
     )

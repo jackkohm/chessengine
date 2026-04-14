@@ -26,6 +26,7 @@ class PlannerOutputs:
     collapse_logits: torch.Tensor
     uncertainty: torch.Tensor
     halting_logits: torch.Tensor
+    halting_benefit_logits: torch.Tensor
 
 
 class OutputHeads(nn.Module):
@@ -52,7 +53,8 @@ class OutputHeads(nn.Module):
         self.move_quality_head = nn.Linear(config.d_model, config.move_quality_bins)
         self.collapse_head = nn.Linear(config.d_model, config.collapse_bins)
         self.uncertainty_head = nn.Linear(config.d_model, 1)
-        self.halting_head = nn.Linear(config.d_model, 1)
+        # Two scalars: halting (stability) and halting benefit / rank-regret supervision.
+        self.halting_head = nn.Linear(config.d_model, 2)
 
     def forward(self, pooled, legal_move_mask) -> PlannerOutputs:
         if not legal_move_mask.any(dim=-1).all():
@@ -71,6 +73,7 @@ class OutputHeads(nn.Module):
             self.branch_continuation_buckets,
         )
         branch_wdl = self.branch_wdl_head(pooled).view(pooled.shape[0], self.num_branches, 3)
+        halt = self.halting_head(pooled)
         return PlannerOutputs(
             policy_logits=masked_policy,
             rank_stability_logits=self.rank_stability_head(pooled),
@@ -88,7 +91,8 @@ class OutputHeads(nn.Module):
             move_quality_logits=self.move_quality_head(pooled),
             collapse_logits=self.collapse_head(pooled),
             uncertainty=torch.nn.functional.softplus(self.uncertainty_head(pooled)).squeeze(-1),
-            halting_logits=self.halting_head(pooled).squeeze(-1),
+            halting_logits=halt[:, 0],
+            halting_benefit_logits=halt[:, 1],
         )
 
 

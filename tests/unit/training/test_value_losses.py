@@ -68,6 +68,8 @@ def test_total_loss_and_search_trace_loss_report_extended_value_components() -> 
                 dtype=torch.float32,
             ),
             step_halting_logits=torch.tensor([[0.0], [20.0]], dtype=torch.float32),
+            halting_benefit_logits=torch.tensor([-20.0], dtype=torch.float32),
+            step_halting_benefit_logits=torch.tensor([[0.0], [-20.0]], dtype=torch.float32),
         ),
         SimpleNamespace(
             **batch.__dict__,
@@ -103,6 +105,8 @@ def test_total_loss_and_search_trace_loss_report_extended_value_components() -> 
                 [[[1.0, 0.0, 0.0]], [[1.0, 0.0, 0.0]]],
                 dtype=torch.float32,
             ),
+            halting_benefit_targets=torch.tensor([0.0], dtype=torch.float32),
+            step_halting_benefit_targets=torch.tensor([[0.0], [0.0]], dtype=torch.float32),
         ),
     )
 

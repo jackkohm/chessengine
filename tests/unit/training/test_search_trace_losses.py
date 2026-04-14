@@ -57,6 +57,7 @@ def test_search_trace_total_loss_is_finite_and_reports_component_sum() -> None:
         collapse_logits=torch.tensor([[0.6, -0.6]], dtype=torch.float32),
         uncertainty=torch.tensor([0.25], dtype=torch.float32),
         halting_logits=torch.tensor([0.1], dtype=torch.float32),
+        halting_benefit_logits=torch.tensor([-20.0], dtype=torch.float32),
         step_rank_stability_logits=torch.tensor(
             [
                 [[20.0, -20.0, 20.0]],
@@ -74,6 +75,7 @@ def test_search_trace_total_loss_is_finite_and_reports_component_sum() -> None:
             dtype=torch.float32,
         ),
         step_halting_logits=torch.tensor([[0.0], [20.0], [-20.0]], dtype=torch.float32),
+        step_halting_benefit_logits=torch.tensor([[0.0], [-20.0], [-20.0]], dtype=torch.float32),
     )
     batch = SimpleNamespace(
         board=SimpleNamespace(legal_move_mask=legal),
@@ -121,6 +123,8 @@ def test_search_trace_total_loss_is_finite_and_reports_component_sum() -> None:
         collapse_targets=torch.tensor([[1.0, 0.0]], dtype=torch.float32),
         uncertainty_targets=torch.tensor([0.5], dtype=torch.float32),
         halting_targets=torch.tensor([1.0], dtype=torch.float32),
+        halting_benefit_targets=torch.tensor([0.0], dtype=torch.float32),
+        step_halting_benefit_targets=torch.tensor([[0.0], [0.0], [0.0]], dtype=torch.float32),
     )
 
     step_policy = recurrent_policy_loss(outputs.step_policy_logits, batch.step_policy_targets)
@@ -154,6 +158,8 @@ def test_search_trace_total_loss_is_finite_and_reports_component_sum() -> None:
         + metrics["collapse_loss"]
         + metrics["uncertainty_loss"]
         + metrics["halting_loss"]
+        + metrics["halting_benefit_loss"]
+        + metrics["step_halting_benefit_loss"]
     )
 
     assert torch.isfinite(step_policy)
@@ -186,6 +192,7 @@ def test_search_trace_total_loss_rejects_branch_continuation_bucket_mismatch() -
         collapse_logits=torch.tensor([[0.6, -0.6]], dtype=torch.float32),
         uncertainty=torch.tensor([0.25], dtype=torch.float32),
         halting_logits=torch.tensor([0.1], dtype=torch.float32),
+        halting_benefit_logits=torch.tensor([-20.0], dtype=torch.float32),
         step_rank_stability_logits=torch.tensor(
             [
                 [[20.0, -20.0, 20.0]],
@@ -201,6 +208,7 @@ def test_search_trace_total_loss_rejects_branch_continuation_bucket_mismatch() -
             dtype=torch.float32,
         ),
         step_halting_logits=torch.tensor([[0.0], [20.0]], dtype=torch.float32),
+        step_halting_benefit_logits=torch.tensor([[0.0], [-20.0]], dtype=torch.float32),
     )
     batch = SimpleNamespace(
         board=SimpleNamespace(legal_move_mask=torch.tensor([[True, False, True]])),
@@ -232,6 +240,8 @@ def test_search_trace_total_loss_rejects_branch_continuation_bucket_mismatch() -
         collapse_targets=torch.tensor([[1.0, 0.0]], dtype=torch.float32),
         uncertainty_targets=torch.tensor([0.5], dtype=torch.float32),
         halting_targets=torch.tensor([1.0], dtype=torch.float32),
+        halting_benefit_targets=torch.tensor([0.0], dtype=torch.float32),
+        step_halting_benefit_targets=torch.tensor([[0.0], [0.0]], dtype=torch.float32),
     )
 
     with pytest.raises(ValueError, match="branch continuation bucket count"):
