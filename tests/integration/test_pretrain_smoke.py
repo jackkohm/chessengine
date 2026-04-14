@@ -1,6 +1,10 @@
 import math
 
+import pytest
+import torch
 
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is required for this smoke path")
 def test_pretrain_smoke_training_runs_on_cuda_fixture() -> None:
     from neuralchessengine.training.pretrain import run_pretrain_smoke
 

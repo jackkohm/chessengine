@@ -18,6 +18,18 @@ def test_replay_game_history_tracks_recent_moves_and_irreversible_flags() -> Non
     assert positions[-1].recent_irreversible == (False, False, False, False)
 
 
+def test_replay_game_history_marks_irreversible_moves_true() -> None:
+    game = GameHistory(
+        start_fen=chess.STARTING_FEN,
+        moves=("e2e4", "g8f6", "e4e5", "d7d5"),
+    )
+
+    positions = replay_game_history(game, history_len=4)
+
+    assert positions[1].recent_irreversible == (True,)
+    assert positions[-1].recent_irreversible == (True, False, True, True)
+
+
 def test_encode_history_positions_pads_left_and_marks_valid_slots() -> None:
     game = GameHistory(
         start_fen=chess.STARTING_FEN,
