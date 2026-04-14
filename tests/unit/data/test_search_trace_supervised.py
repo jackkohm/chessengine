@@ -65,6 +65,48 @@ def test_build_search_trace_supervised_batch_masks_missing_deepest_top_n_ranks()
     assert batch.top_n_policy_mask.tolist() == [[True, True, False]]
 
 
+def test_build_search_trace_supervised_batch_rejects_duplicate_deepest_top_move_and_second_rank() -> None:
+    record = load_search_trace_records(FIXTURE_PATH)[0]
+    duplicate = SearchTraceRecord(
+        fen=record.fen,
+        snapshots=(
+            record.snapshots[0],
+            record.snapshots[1],
+            SearchSnapshot(budget=record.snapshots[2].budget, ranked_moves=("c7c5", "c7c5", "g8f6")),
+        ),
+        branches=record.branches,
+        wdl=record.wdl,
+        mate_distance=record.mate_distance,
+        conversion=record.conversion,
+        move_quality=record.move_quality,
+        collapse=record.collapse,
+    )
+
+    with pytest.raises(ValueError, match="deepest top-N ranked moves must be unique"):
+        build_search_trace_supervised_batch([duplicate])
+
+
+def test_build_search_trace_supervised_batch_rejects_duplicate_deepest_second_and_third_rank() -> None:
+    record = load_search_trace_records(FIXTURE_PATH)[0]
+    duplicate = SearchTraceRecord(
+        fen=record.fen,
+        snapshots=(
+            record.snapshots[0],
+            record.snapshots[1],
+            SearchSnapshot(budget=record.snapshots[2].budget, ranked_moves=("c7c5", "e7e5", "e7e5")),
+        ),
+        branches=record.branches,
+        wdl=record.wdl,
+        mate_distance=record.mate_distance,
+        conversion=record.conversion,
+        move_quality=record.move_quality,
+        collapse=record.collapse,
+    )
+
+    with pytest.raises(ValueError, match="deepest top-N ranked moves must be unique"):
+        build_search_trace_supervised_batch([duplicate])
+
+
 def test_build_search_trace_supervised_batch_requires_at_least_two_snapshots() -> None:
     record = load_search_trace_records(FIXTURE_PATH)[0]
     truncated = SearchTraceRecord(

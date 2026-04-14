@@ -51,6 +51,8 @@ def _validate_top_ranked_moves(record: SearchTraceRecord, selected_snapshots) ->
 def _validate_deepest_top_n_ranked_moves(record: SearchTraceRecord, selected_snapshots) -> None:
     legal_moves = _legal_move_set(record)
     deepest_ranked_moves = selected_snapshots[-1].ranked_moves[:TOP_N_POLICY_TARGET_COUNT]
+    if len(set(deepest_ranked_moves)) != len(deepest_ranked_moves):
+        raise ValueError(f"deepest top-N ranked moves must be unique for trace position {record.fen}")
     for move_uci in deepest_ranked_moves[1:]:
         _validate_ranked_move(record, move_uci, legal_moves, label="deepest ranked move")
 
