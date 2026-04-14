@@ -12,6 +12,8 @@ class PretrainOutputs:
     masked_square_logits: torch.Tensor
     legal_move_logits: torch.Tensor
     attack_map_logits: torch.Tensor
+    material_summary_logits: torch.Tensor
+    king_safety_logits: torch.Tensor
 
 
 class RepresentationPretrainer(nn.Module):
@@ -22,6 +24,8 @@ class RepresentationPretrainer(nn.Module):
         self.masked_square_head = nn.Linear(config.d_model, 13)
         self.legal_move_head = nn.Linear(config.d_model, config.move_vocab_size)
         self.attack_map_head = nn.Linear(config.d_model, 2)
+        self.material_summary_head = nn.Linear(config.d_model, 10 * 9)
+        self.king_safety_head = nn.Linear(config.d_model, 2 * 5)
 
     def forward(self, board) -> PretrainOutputs:
         tokens = self.embedder(board)
@@ -32,4 +36,6 @@ class RepresentationPretrainer(nn.Module):
             masked_square_logits=self.masked_square_head(square_tokens),
             legal_move_logits=self.legal_move_head(pooled),
             attack_map_logits=self.attack_map_head(square_tokens),
+            material_summary_logits=self.material_summary_head(pooled).view(pooled.shape[0], 10, 9),
+            king_safety_logits=self.king_safety_head(pooled).view(pooled.shape[0], 2, 5),
         )

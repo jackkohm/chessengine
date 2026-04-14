@@ -5,6 +5,53 @@ from neuralchessengine.board.encoding import MASK_TOKEN, encode_fens
 from neuralchessengine.board.state import BoardBatch
 from neuralchessengine.pretrain.schema import PretrainBatch
 
+_MATERIAL_ORDER = (
+    chess.PAWN,
+    chess.KNIGHT,
+    chess.BISHOP,
+    chess.ROOK,
+    chess.QUEEN,
+)
+
+
+def _material_summary_targets(boards: list[chess.Board]) -> torch.Tensor:
+    rows = []
+    for board in boards:
+        row = []
+        for color in (chess.WHITE, chess.BLACK):
+            for piece_type in _MATERIAL_ORDER:
+                row.append(min(len(board.pieces(piece_type, color)), 8))
+        rows.append(row)
+    return torch.tensor(rows, dtype=torch.long)
+
+
+def _king_zone(square: chess.Square) -> set[chess.Square]:
+    file_idx = chess.square_file(square)
+    rank_idx = chess.square_rank(square)
+    zone = set()
+    for file_delta in (-1, 0, 1):
+        for rank_delta in (-1, 0, 1):
+            next_file = file_idx + file_delta
+            next_rank = rank_idx + rank_delta
+            if 0 <= next_file < 8 and 0 <= next_rank < 8:
+                zone.add(chess.square(next_file, next_rank))
+    return zone
+
+
+def _king_safety_targets(boards: list[chess.Board]) -> torch.Tensor:
+    rows = []
+    for board in boards:
+        row = []
+        for color in (chess.WHITE, chess.BLACK):
+            king_square = board.king(color)
+            if king_square is None:
+                raise ValueError("build_pretrain_batch requires both kings to be present")
+            enemy = not color
+            attacked = sum(int(board.is_attacked_by(enemy, square)) for square in _king_zone(king_square))
+            row.append(min(attacked, 4))
+        rows.append(row)
+    return torch.tensor(rows, dtype=torch.long)
+
 
 def build_pretrain_batch(
     fens: list[str],
@@ -54,4 +101,6 @@ def build_pretrain_batch(
         masked_square_mask=masked_square_mask,
         legal_move_targets=encoded.legal_move_mask.to(torch.float32),
         attack_map_targets=attack_map_targets,
+        material_summary_targets=_material_summary_targets(boards),
+        king_safety_targets=_king_safety_targets(boards),
     )
