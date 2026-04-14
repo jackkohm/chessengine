@@ -30,7 +30,8 @@ from typing import TYPE_CHECKING, Optional
 import chess
 import torch
 
-from neuralchessengine.board.encoding import encode_fens
+from neuralchessengine.board.encoding import encode_history_positions
+from neuralchessengine.board.history import historical_position_from_board
 from neuralchessengine.board.move_vocab import index_to_move
 from neuralchessengine.runtime.adaptive_inference import AdaptiveInferenceResult, adaptive_recurrent_inference
 from neuralchessengine.runtime.research_microplan_inference import (
@@ -141,7 +142,8 @@ class ModelMoveSelector:
         if not board.legal_moves:
             raise ValueError("Board has no legal moves; cannot select a move")
 
-        batch = encode_fens([board.fen()], history_len=self.history_len).to(self.device)
+        position = historical_position_from_board(board, self.history_len)
+        batch = encode_history_positions([position], history_len=self.history_len).to(self.device)
         self.planner.eval()
 
         root_fens = [board.fen()] if self.use_research_microplan else None

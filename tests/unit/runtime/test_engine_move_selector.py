@@ -4,7 +4,8 @@ import chess
 import pytest
 import torch
 
-from neuralchessengine.board.encoding import encode_fens
+from neuralchessengine.board.encoding import encode_fens, encode_history_positions
+from neuralchessengine.board.history import GameHistory, historical_position_from_board, replay_game_history
 from neuralchessengine.board.move_vocab import MOVE_VOCAB, index_to_move, move_to_index
 from neuralchessengine.config import ModelConfig
 from neuralchessengine.data.motif_constants import TACTICAL_MOTIF_DIM
@@ -147,6 +148,96 @@ def test_run_single_position_inference_research_mode_enforces_refinement(
     assert captured["max_recurrent_steps_before_micro"] == 2
     assert captured["post_microplan_refinement_steps"] == 1
     assert result.outputs.policy_logits.shape == fake_logits.shape
+
+
+def test_historical_position_from_board_matches_replay_last_position() -> None:
+    """Move-stack boards should yield the same ``HistoricalPosition`` as ``replay_game_history``."""
+    board = chess.Board()
+    for uci in ("e2e4", "e7e5", "g1f3"):
+        board.push_uci(uci)
+    history_len = 8
+    game = GameHistory(chess.STARTING_FEN, ("e2e4", "e7e5", "g1f3"))
+    want = replay_game_history(game, history_len)[-1]
+    got = historical_position_from_board(board, history_len)
+    assert got == want
+
+
+def test_historical_position_from_board_empty_stack_is_current_fen_only() -> None:
+    board = chess.Board()
+    board.push_uci("e2e4")
+    board.push_uci("e7e5")
+    bare = chess.Board(board.fen())
+    assert not bare.move_stack
+    pos = historical_position_from_board(bare, history_len=8)
+    assert pos.fen == bare.fen()
+    assert pos.recent_moves == ()
+    assert pos.recent_irreversible == ()
+
+
+def test_model_move_selector_encodes_move_stack_into_history_batch(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Selector must populate history tokens/masks from ``board.move_stack`` when present."""
+    board = chess.Board()
+    board.push_uci("e2e4")
+    board.push_uci("e7e5")
+    history_len = 8
+    expected = encode_history_positions(
+        [replay_game_history(GameHistory(chess.STARTING_FEN, ("e2e4", "e7e5")), history_len)[-1]],
+        history_len=history_len,
+    )
+
+    captured: dict[str, object] = {}
+
+    from neuralchessengine.runtime import engine_move_selector as mod
+
+    def fake_infer(_planner, batch, **kwargs):
+        captured["batch"] = batch
+        fake_logits = torch.full((1, len(MOVE_VOCAB)), -1e9)
+        fake_logits[0, move_to_index("g1f3")] = 0.0
+        return _fake_inference_result(fake_logits)
+
+    monkeypatch.setattr(mod, "run_single_position_inference", fake_infer)
+    planner = RecurrentPlanner(ModelConfig(num_recurrent_steps=2))
+    selector = ModelMoveSelector(planner, device=torch.device("cpu"), max_recurrent_steps=2, history_len=history_len)
+    uci = selector.select_move(board)
+
+    batch = captured["batch"]
+    assert torch.equal(batch.history_mask, expected.history_mask)
+    assert torch.equal(batch.history_tokens, expected.history_tokens)
+    assert torch.equal(batch.history_irreversible, expected.history_irreversible)
+    assert torch.equal(batch.square_tokens, expected.square_tokens)
+    assert uci == "g1f3"
+    assert chess.Move.from_uci(uci) in board.legal_moves
+
+
+def test_model_move_selector_bare_fen_board_keeps_empty_history_like_encode_fens(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No ``move_stack`` (bare FEN) must match ``encode_fens`` history fields."""
+    board = chess.Board()
+    board.push_uci("e2e4")
+    bare = chess.Board(board.fen())
+    history_len = 8
+    expected = encode_fens([bare.fen()], history_len=history_len)
+
+    captured: dict[str, object] = {}
+
+    from neuralchessengine.runtime import engine_move_selector as mod
+
+    def fake_infer(_planner, batch, **kwargs):
+        captured["batch"] = batch
+        fake_logits = torch.full((1, len(MOVE_VOCAB)), -1e9)
+        fake_logits[0, move_to_index("e7e5")] = 0.0
+        return _fake_inference_result(fake_logits)
+
+    monkeypatch.setattr(mod, "run_single_position_inference", fake_infer)
+    planner = RecurrentPlanner(ModelConfig(num_recurrent_steps=2))
+    selector = ModelMoveSelector(planner, device=torch.device("cpu"), max_recurrent_steps=2, history_len=history_len)
+    selector.select_move(bare)
+
+    batch = captured["batch"]
+    assert torch.equal(batch.history_mask, expected.history_mask)
+    assert torch.equal(batch.history_tokens, expected.history_tokens)
+    assert torch.equal(batch.history_irreversible, expected.history_irreversible)
 
 
 def test_model_move_selector_illegal_high_logit_masked_out(monkeypatch: pytest.MonkeyPatch) -> None:
