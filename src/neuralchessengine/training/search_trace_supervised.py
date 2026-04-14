@@ -3,6 +3,7 @@ from pathlib import Path
 import torch
 
 from neuralchessengine.config import ModelConfig
+from neuralchessengine.data.search_trace import load_search_trace_records
 from neuralchessengine.data.search_trace_supervised import load_search_trace_supervised_batch
 from neuralchessengine.eval.metrics import summarize_outputs
 from neuralchessengine.model.recurrent import RecurrentPlanner
@@ -24,7 +25,13 @@ def run_search_trace_supervised_smoke(
     planner_checkpoint_path: str | Path | None = None,
 ):
     device = require_cuda()
-    cfg = model_config or ModelConfig()
+    if model_config is None:
+        records = load_search_trace_records(trace_path)
+        if not records:
+            raise ValueError("run_search_trace_supervised_smoke requires at least one trace record")
+        cfg = ModelConfig(num_recurrent_steps=len(records[0].snapshots))
+    else:
+        cfg = model_config
     batch = load_search_trace_supervised_batch(trace_path).to(device)
     model = RecurrentPlanner(cfg).to(device)
     optimizer = build_optimizer(model, learning_rate=1e-3)
