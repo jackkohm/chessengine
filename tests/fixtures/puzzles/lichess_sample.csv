@@ -1,0 +1,6 @@
+PuzzleId,FEN,Moves,Rating,Themes,GameUrl,OpeningTags
+good-start,rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1,e2e4 e7e5 g1f3,1500,fork short,https://lichess.org/game-1#12,King_Pawn_Game
+good-fen,r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3,f1b5 a7a6 b5a4,1700,fork middlegame,,Ruy_Lopez
+bad-fen,not a fen,e2e4,1100,mate,,
+empty-line,rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1,,900,endgame,,
+illegal-line,rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1,e2e5,1300,advantage,,
