@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import chess
+import pytest
 import torch
 
 from neuralchessengine.board.history import GameHistory
@@ -14,6 +15,7 @@ from neuralchessengine.pretrain.model import RepresentationPretrainer
 from neuralchessengine.selfplay import SelfPlayOutcome
 from neuralchessengine.training.selfplay_joint import SelfPlayJointTrainRoundResult
 from neuralchessengine.training.selftrain_loop import SelfTrainLoopConfig, run_selftrain_loop
+from neuralchessengine.training.train_step import build_optimizer
 
 
 def _tiny_config() -> ModelConfig:
@@ -27,15 +29,14 @@ def _tiny_config() -> ModelConfig:
     )
 
 
-def test_run_selftrain_loop_resume_planner_mode_writes_jsonl_and_latest_checkpoints(
+def test_run_selftrain_loop_planner_mode_writes_jsonl_and_latest_checkpoints(
     tmp_path: Path,
-    monkeypatch,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import neuralchessengine.training.selftrain_loop as mod
 
     cfg = _tiny_config()
-    load_calls: list[tuple[Path, str]] = []
-    save_pretrainer_calls: list[Path] = []
+    save_pretrainer_calls: list[tuple[Path, int]] = []
     save_planner_calls: list[Path] = []
     warm_start_calls: list[RepresentationPretrainer] = []
     selector_inits: list[dict[str, object]] = []
@@ -72,17 +73,15 @@ def test_run_selftrain_loop_resume_planner_mode_writes_jsonl_and_latest_checkpoi
         def select_move(self, board: chess.Board) -> str:
             return min(move.uci() for move in board.legal_moves)
 
-    def fake_load_pretrainer(path: str | Path, *, device: torch.device | str) -> RepresentationPretrainer:
-        load_calls.append((Path(path), str(device)))
-        return RepresentationPretrainer(cfg)
-
     def fake_save_pretrainer(
         pretrainer: RepresentationPretrainer,
         path: str | Path,
         *,
         model_config: ModelConfig,
+        training_state: dict[str, object] | None = None,
     ) -> None:
-        save_pretrainer_calls.append(Path(path))
+        assert training_state is not None
+        save_pretrainer_calls.append((Path(path), int(training_state["completed_rounds"])))
 
     def fake_warm_start(
         pretrainer: RepresentationPretrainer,
@@ -117,7 +116,6 @@ def test_run_selftrain_loop_resume_planner_mode_writes_jsonl_and_latest_checkpoi
             mix_meta=None,
         )
 
-    monkeypatch.setattr(mod, "load_representation_pretrainer_checkpoint", fake_load_pretrainer)
     monkeypatch.setattr(mod, "save_representation_pretrainer_checkpoint", fake_save_pretrainer)
     monkeypatch.setattr(mod, "warm_start_recurrent_planner_from_pretrainer", fake_warm_start)
     monkeypatch.setattr(mod, "save_recurrent_planner_checkpoint", fake_save_planner)
@@ -144,11 +142,13 @@ def test_run_selftrain_loop_resume_planner_mode_writes_jsonl_and_latest_checkpoi
         planner_checkpoint_path=planner_checkpoint_path,
         round_metrics_path=metrics_path,
         device=torch.device("cpu"),
-        resume=True,
+        resume=False,
     )
 
-    assert load_calls == [(pretrainer_checkpoint_path, "cpu")]
-    assert save_pretrainer_calls == [pretrainer_checkpoint_path, pretrainer_checkpoint_path]
+    assert save_pretrainer_calls == [
+        (pretrainer_checkpoint_path, 1),
+        (pretrainer_checkpoint_path, 2),
+    ]
     assert save_planner_calls == [planner_checkpoint_path, planner_checkpoint_path]
     assert len(warm_start_calls) == 4
     assert len(selector_inits) == 2
@@ -159,3 +159,128 @@ def test_run_selftrain_loop_resume_planner_mode_writes_jsonl_and_latest_checkpoi
     assert [line["buffered_games"] for line in lines] == [1, 2]
     assert all(line["selector_mode"] == "planner" for line in lines)
     assert [line["metrics"]["loss"] for line in lines] == [1.0, 2.0]
+    assert all(line["effective_model_config"]["d_model"] == cfg.d_model for line in lines)
+
+
+def test_run_selftrain_loop_resume_restores_buffer_round_numbers_and_seed_progression(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import neuralchessengine.training.selftrain_loop as mod
+
+    cfg = _tiny_config()
+    restored_pretrainer = RepresentationPretrainer(cfg)
+    optimizer_state = build_optimizer(restored_pretrainer, learning_rate=1e-3).state_dict()
+    restored_outcome = SelfPlayOutcome(
+        history=GameHistory(start_fen=chess.STARTING_FEN, moves=("e2e4", "e7e5")),
+        result="*",
+        termination="max_plies",
+        ply_count=2,
+    )
+    setattr(restored_pretrainer, "_checkpoint_model_config", cfg)
+    setattr(
+        restored_pretrainer,
+        "_checkpoint_training_state",
+        {
+            "format_version": 1,
+            "completed_rounds": 1,
+            "buffer_capacity": 8,
+            "recent_games": [
+                {
+                    "history": {
+                        "start_fen": restored_outcome.history.start_fen,
+                        "moves": list(restored_outcome.history.moves),
+                    },
+                    "result": restored_outcome.result,
+                    "termination": restored_outcome.termination,
+                    "ply_count": restored_outcome.ply_count,
+                }
+            ],
+            "optimizer_state_dict": optimizer_state,
+        },
+    )
+
+    captured: dict[str, object] = {}
+
+    def fake_load_pretrainer(path: str | Path, *, device: torch.device | str) -> RepresentationPretrainer:
+        captured["load"] = (Path(path), str(device))
+        return restored_pretrainer
+
+    def fake_save_pretrainer(
+        pretrainer: RepresentationPretrainer,
+        path: str | Path,
+        *,
+        model_config: ModelConfig,
+        training_state: dict[str, object] | None = None,
+    ) -> None:
+        captured["saved_training_state"] = training_state
+
+    def fake_export_latest_planner(*args, **kwargs) -> None:
+        captured["exported"] = True
+
+    def fake_run_round(
+        model,
+        optimizer,
+        buffer,
+        white,
+        black,
+        *,
+        joint_weights,
+        device,
+        model_config,
+        train_config,
+    ) -> SelfPlayJointTrainRoundResult:
+        captured["buffer_len_before"] = len(buffer)
+        captured["sampling_seed"] = train_config.sampling_seed
+        captured["replay_sampling_seed"] = train_config.replay_sampling_seed
+        captured["joint_batch_seed"] = train_config.joint_batch_seed
+        return SelfPlayJointTrainRoundResult(
+            metrics={"loss": 2.0, "masked_square_loss": 0.25},
+            mix_meta=None,
+        )
+
+    monkeypatch.setattr(mod, "load_representation_pretrainer_checkpoint", fake_load_pretrainer)
+    monkeypatch.setattr(mod, "save_representation_pretrainer_checkpoint", fake_save_pretrainer)
+    monkeypatch.setattr(mod, "_export_latest_planner", fake_export_latest_planner)
+    monkeypatch.setattr(mod, "run_selfplay_joint_train_round_detailed", fake_run_round)
+
+    metrics_path = tmp_path / "rounds.jsonl"
+    metrics_path.write_text(json.dumps({"round_index": 1}) + "\n", encoding="utf-8")
+    loop_config = SelfTrainLoopConfig(
+        rounds=1,
+        new_games_per_round=0,
+        batch_size=1,
+        replay_slots=1,
+        max_plies=8,
+        selector_mode="first-legal",
+        mask_probability=0.0,
+        learning_rate=1e-3,
+    )
+
+    records = run_selftrain_loop(
+        model_config=cfg,
+        loop_config=loop_config,
+        pretrainer_checkpoint_path=tmp_path / "pretrainer.pt",
+        planner_checkpoint_path=tmp_path / "planner.pt",
+        round_metrics_path=metrics_path,
+        device=torch.device("cpu"),
+        resume=True,
+    )
+
+    assert captured["load"] == (tmp_path / "pretrainer.pt", "cpu")
+    assert captured["buffer_len_before"] == 1
+    assert captured["sampling_seed"] == 1
+    assert captured["replay_sampling_seed"] == 1
+    assert captured["joint_batch_seed"] == 2
+    assert captured["exported"] is True
+    assert records[0]["round_index"] == 2
+    assert records[0]["effective_model_config"]["num_recurrent_steps"] == cfg.num_recurrent_steps
+
+    saved_training_state = captured["saved_training_state"]
+    assert saved_training_state is not None
+    assert saved_training_state["completed_rounds"] == 2
+    assert saved_training_state["buffer_capacity"] == 8
+    assert len(saved_training_state["recent_games"]) == 1
+
+    lines = [json.loads(line) for line in metrics_path.read_text().splitlines()]
+    assert [line["round_index"] for line in lines] == [1, 2]

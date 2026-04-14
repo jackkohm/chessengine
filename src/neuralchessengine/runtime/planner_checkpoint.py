@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import tempfile
 from dataclasses import asdict, fields
 from pathlib import Path
 from typing import Any, Mapping
@@ -12,6 +14,41 @@ from neuralchessengine.config import ModelConfig
 from neuralchessengine.model.recurrent import RecurrentPlanner
 
 CHECKPOINT_FORMAT_VERSION = 1
+
+
+def _fsync_file(path: Path) -> None:
+    with path.open("rb") as handle:
+        os.fsync(handle.fileno())
+
+
+def _fsync_directory(path: Path) -> None:
+    try:
+        directory_fd = os.open(path, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
+
+
+def _atomic_torch_save(payload: object, path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp_name = tempfile.mkstemp(
+        dir=path.parent,
+        prefix=f".{path.name}.tmp-",
+        suffix=".pt",
+    )
+    os.close(fd)
+    temp_path = Path(temp_name)
+    try:
+        torch.save(payload, temp_path)
+        _fsync_file(temp_path)
+        os.replace(temp_path, path)
+        _fsync_directory(path.parent)
+    except Exception:
+        temp_path.unlink(missing_ok=True)
+        raise
 
 
 def _parse_and_validate_device(device: torch.device | str) -> torch.device:
@@ -63,8 +100,7 @@ def save_recurrent_planner_checkpoint(
         "model_config": asdict(model_config),
         "state_dict": planner.state_dict(),
     }
-    path.parent.mkdir(parents=True, exist_ok=True)
-    torch.save(payload, path)
+    _atomic_torch_save(payload, path)
 
 
 def load_recurrent_planner_checkpoint(

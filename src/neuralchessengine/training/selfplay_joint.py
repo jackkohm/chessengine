@@ -91,6 +91,8 @@ class BoundedSelfPlayJointConfig:
             raise ValueError("new_games_per_round must be non-negative")
         if self.batch_size < 1:
             raise ValueError("batch_size must be at least 1")
+        if not 0.0 <= self.mask_probability <= 1.0:
+            raise ValueError("mask_probability must be in [0, 1]")
         if self.mix is not None:
             if self.mix.total() != self.batch_size:
                 raise ValueError(

@@ -10,6 +10,7 @@ import chess
 import pytest
 import torch
 
+import neuralchessengine.runtime.planner_checkpoint as planner_checkpoint_module
 from neuralchessengine.config import ModelConfig
 from neuralchessengine.model.recurrent import RecurrentPlanner
 from neuralchessengine.runtime.planner_checkpoint import (
@@ -144,6 +145,28 @@ def test_load_incompatible_state_dict(tmp_path: Path) -> None:
     )
     with pytest.raises(RuntimeError, match="Incompatible planner checkpoint"):
         load_recurrent_planner_checkpoint(path, device="cpu")
+
+
+def test_save_recurrent_planner_checkpoint_is_atomic_on_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cfg = _tiny_config()
+    planner = RecurrentPlanner(cfg)
+    path = tmp_path / "planner.pt"
+    original = b"known-good-planner"
+    path.write_bytes(original)
+
+    def failing_save(_payload, target_path):
+        Path(target_path).write_bytes(b"corrupt-new-planner")
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(planner_checkpoint_module.torch, "save", failing_save)
+
+    with pytest.raises(RuntimeError, match="boom"):
+        save_recurrent_planner_checkpoint(planner, path, model_config=cfg)
+
+    assert path.read_bytes() == original
 
 
 def test_infer_single_move_script_with_checkpoint(tmp_path: Path) -> None:

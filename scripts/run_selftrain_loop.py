@@ -16,8 +16,23 @@ from neuralchessengine.config import ModelConfig
 from neuralchessengine.training.selftrain_loop import SelfTrainLoopConfig, run_selftrain_loop
 
 
+def _model_config_overrides_from_args(args: argparse.Namespace) -> dict[str, object]:
+    overrides: dict[str, object] = {}
+    for field_name in (
+        "d_model",
+        "num_heads",
+        "ffn_dim",
+        "num_layers",
+        "num_recurrent_steps",
+        "dropout",
+    ):
+        value = getattr(args, field_name)
+        if value is not None:
+            overrides[field_name] = value
+    return overrides
+
+
 def _build_parser() -> argparse.ArgumentParser:
-    default_config = ModelConfig()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rounds", type=int, default=4, help="Number of self-training rounds to run")
     parser.add_argument("--games", type=int, default=2, help="Fresh self-play games per round")
@@ -40,7 +55,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--resume",
         action="store_true",
-        help="Resume model weights from --pretrainer-checkpoint before running new rounds",
+        help="Resume self-training state from --pretrainer-checkpoint before running new rounds",
     )
     parser.add_argument("--pretrainer-checkpoint", type=Path, required=True, help="Latest pretrainer checkpoint path")
     parser.add_argument("--planner-checkpoint", type=Path, required=True, help="Latest exported planner checkpoint path")
@@ -54,12 +69,12 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--replay-slots", type=int, default=0, help="Replay samples per mixed round")
     parser.add_argument("--corpus-slots", type=int, default=0, help="Corpus samples per mixed round")
     parser.add_argument("--pgn", type=Path, default=None, help="Optional PGN corpus path for corpus slots")
-    parser.add_argument("--d-model", type=int, default=default_config.d_model)
-    parser.add_argument("--num-heads", type=int, default=default_config.num_heads)
-    parser.add_argument("--ffn-dim", type=int, default=default_config.ffn_dim)
-    parser.add_argument("--num-layers", type=int, default=default_config.num_layers)
-    parser.add_argument("--num-recurrent-steps", type=int, default=default_config.num_recurrent_steps)
-    parser.add_argument("--dropout", type=float, default=default_config.dropout)
+    parser.add_argument("--d-model", type=int, default=None)
+    parser.add_argument("--num-heads", type=int, default=None)
+    parser.add_argument("--ffn-dim", type=int, default=None)
+    parser.add_argument("--num-layers", type=int, default=None)
+    parser.add_argument("--num-recurrent-steps", type=int, default=None)
+    parser.add_argument("--dropout", type=float, default=None)
     return parser
 
 
@@ -67,14 +82,8 @@ def main() -> None:
     parser = _build_parser()
     args = parser.parse_args()
 
-    model_config = ModelConfig(
-        d_model=args.d_model,
-        num_heads=args.num_heads,
-        ffn_dim=args.ffn_dim,
-        num_layers=args.num_layers,
-        num_recurrent_steps=args.num_recurrent_steps,
-        dropout=args.dropout,
-    )
+    model_config_overrides = _model_config_overrides_from_args(args)
+    model_config = None if args.resume else ModelConfig(**model_config_overrides)
     loop_config = SelfTrainLoopConfig(
         rounds=args.rounds,
         new_games_per_round=args.games,
@@ -94,20 +103,26 @@ def main() -> None:
         pgn_path=args.pgn,
     )
 
-    records = run_selftrain_loop(
-        model_config=model_config,
-        loop_config=loop_config,
-        pretrainer_checkpoint_path=args.pretrainer_checkpoint,
-        planner_checkpoint_path=args.planner_checkpoint,
-        round_metrics_path=args.round_metrics,
-        device=args.device,
-        resume=args.resume,
-    )
+    try:
+        records = run_selftrain_loop(
+            model_config=model_config,
+            loop_config=loop_config,
+            pretrainer_checkpoint_path=args.pretrainer_checkpoint,
+            planner_checkpoint_path=args.planner_checkpoint,
+            round_metrics_path=args.round_metrics,
+            device=args.device,
+            resume=args.resume,
+            model_config_overrides=model_config_overrides if args.resume else None,
+        )
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+
     summary = {
         "rounds_completed": len(records),
         "pretrainer_checkpoint": str(args.pretrainer_checkpoint),
         "planner_checkpoint": str(args.planner_checkpoint),
         "round_metrics": str(args.round_metrics),
+        "effective_model_config": records[-1]["effective_model_config"] if records else None,
         "last_round": records[-1] if records else None,
     }
     print(json.dumps(summary, indent=2))

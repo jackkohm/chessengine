@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 import torch
 
+import neuralchessengine.pretrain.checkpoint as pretrain_checkpoint_module
 from neuralchessengine.config import ModelConfig
 from neuralchessengine.model.recurrent import RecurrentPlanner
 from neuralchessengine.pretrain.checkpoint import (
@@ -61,6 +62,63 @@ def test_load_representation_pretrainer_checkpoint_rejects_unknown_model_config_
 
     with pytest.raises(ValueError, match="Unknown ModelConfig keys"):
         load_representation_pretrainer_checkpoint(path, device="cpu")
+
+
+def test_representation_pretrainer_checkpoint_roundtrips_optional_training_state(
+    tmp_path: Path,
+) -> None:
+    cfg = _tiny_config()
+    pretrainer = RepresentationPretrainer(cfg)
+    training_state = {
+        "format_version": 1,
+        "completed_rounds": 3,
+        "recent_games": [
+            {
+                "history": {
+                    "start_fen": "startpos",
+                    "moves": ["e2e4", "e7e5"],
+                },
+                "result": "*",
+                "termination": "max_plies",
+                "ply_count": 2,
+            }
+        ],
+        "optimizer_state_dict": {"state": {}, "param_groups": []},
+    }
+    path = tmp_path / "pretrainer_state.pt"
+
+    save_representation_pretrainer_checkpoint(
+        pretrainer,
+        path,
+        model_config=cfg,
+        training_state=training_state,
+    )
+
+    loaded = load_representation_pretrainer_checkpoint(path, device="cpu")
+
+    assert getattr(loaded, "_checkpoint_training_state") == training_state
+
+
+def test_save_representation_pretrainer_checkpoint_is_atomic_on_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cfg = _tiny_config()
+    pretrainer = RepresentationPretrainer(cfg)
+    path = tmp_path / "pretrainer.pt"
+    original = b"known-good"
+    path.write_bytes(original)
+
+    def failing_save(_payload, target_path):
+        Path(target_path).write_bytes(b"corrupt-new-checkpoint")
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(pretrain_checkpoint_module.torch, "save", failing_save)
+
+    with pytest.raises(RuntimeError, match="boom"):
+        save_representation_pretrainer_checkpoint(pretrainer, path, model_config=cfg)
+
+    assert path.read_bytes() == original
 
 
 def test_warm_start_recurrent_planner_from_pretrainer_copies_shared_weights_and_policy_only() -> None:

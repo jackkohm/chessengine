@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Mapping
 
 import chess
 import torch
 
+from neuralchessengine.board.history import GameHistory
 from neuralchessengine.config import ModelConfig
 from neuralchessengine.data.game_corpus import GameCorpusRecord, load_game_corpus
 from neuralchessengine.pretrain.checkpoint import (
@@ -21,7 +24,7 @@ from neuralchessengine.pretrain.joint import JointPretrainWeights
 from neuralchessengine.pretrain.model import RepresentationPretrainer
 from neuralchessengine.runtime.engine_move_selector import ModelMoveSelector
 from neuralchessengine.runtime.planner_checkpoint import save_recurrent_planner_checkpoint
-from neuralchessengine.selfplay import RecentGamesBuffer, SelfPlayConfig
+from neuralchessengine.selfplay import RecentGamesBuffer, SelfPlayConfig, SelfPlayOutcome
 from neuralchessengine.training.selfplay_joint import (
     BoundedSelfPlayJointConfig,
     SelfPlayJointMixSpec,
@@ -30,6 +33,7 @@ from neuralchessengine.training.selfplay_joint import (
 from neuralchessengine.training.train_step import build_optimizer
 
 SelectorMode = Literal["first-legal", "planner"]
+TRAINING_STATE_FORMAT_VERSION = 1
 
 
 class FirstLegalMove:
@@ -67,6 +71,8 @@ class SelfTrainLoopConfig:
             raise ValueError("batch_size must be at least 1")
         if self.max_plies < 0:
             raise ValueError("max_plies must be non-negative")
+        if not 0.0 <= self.mask_probability <= 1.0:
+            raise ValueError("mask_probability must be in [0, 1]")
         if self.learning_rate <= 0:
             raise ValueError("learning_rate must be positive")
         if self.buffer_capacity is not None and self.buffer_capacity < 1:
@@ -94,6 +100,168 @@ class SelfTrainLoopConfig:
         return max(8, self.effective_batch_size() * 8, max(self.new_games_per_round, 1) * 8)
 
 
+def _fsync_directory(path: Path) -> None:
+    try:
+        directory_fd = os.open(path, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp_name = tempfile.mkstemp(
+        dir=path.parent,
+        prefix=f".{path.name}.tmp-",
+        suffix=".txt",
+    )
+    os.close(fd)
+    temp_path = Path(temp_name)
+    try:
+        with temp_path.open("w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp_path, path)
+        _fsync_directory(path.parent)
+    except Exception:
+        temp_path.unlink(missing_ok=True)
+        raise
+
+
+def _serialize_outcome(outcome: SelfPlayOutcome) -> dict[str, Any]:
+    return {
+        "history": {
+            "start_fen": outcome.history.start_fen,
+            "moves": list(outcome.history.moves),
+        },
+        "result": outcome.result,
+        "termination": outcome.termination,
+        "ply_count": outcome.ply_count,
+    }
+
+
+def _outcome_from_mapping(raw: object) -> SelfPlayOutcome:
+    if not isinstance(raw, Mapping):
+        raise ValueError(f"training_state recent_games entries must be mappings, got {type(raw).__name__}")
+    raw_history = raw.get("history")
+    if not isinstance(raw_history, Mapping):
+        raise ValueError("training_state recent_games history must be a mapping")
+    start_fen = raw_history.get("start_fen")
+    raw_moves = raw_history.get("moves")
+    result = raw.get("result")
+    termination = raw.get("termination")
+    ply_count = raw.get("ply_count")
+    if not isinstance(start_fen, str):
+        raise ValueError("training_state recent_games history.start_fen must be a string")
+    if not isinstance(raw_moves, (list, tuple)) or not all(isinstance(move, str) for move in raw_moves):
+        raise ValueError("training_state recent_games history.moves must be a list of UCI strings")
+    if not isinstance(result, str) or not isinstance(termination, str):
+        raise ValueError("training_state recent_games result/termination must be strings")
+    if not isinstance(ply_count, int) or ply_count < 0:
+        raise ValueError("training_state recent_games ply_count must be a non-negative integer")
+    return SelfPlayOutcome(
+        history=GameHistory(start_fen=start_fen, moves=tuple(raw_moves)),
+        result=result,
+        termination=termination,
+        ply_count=ply_count,
+    )
+
+
+def _serialize_training_state(
+    *,
+    completed_rounds: int,
+    buffer: RecentGamesBuffer,
+    buffer_capacity: int,
+    optimizer,
+) -> dict[str, Any]:
+    return {
+        "format_version": TRAINING_STATE_FORMAT_VERSION,
+        "completed_rounds": completed_rounds,
+        "buffer_capacity": buffer_capacity,
+        "recent_games": [_serialize_outcome(outcome) for outcome in buffer.as_tuple()],
+        "optimizer_state_dict": optimizer.state_dict(),
+    }
+
+
+def _restore_training_state(
+    pretrainer: RepresentationPretrainer,
+    *,
+    loop_config: SelfTrainLoopConfig,
+    optimizer,
+) -> tuple[int, RecentGamesBuffer, int]:
+    raw_state = getattr(pretrainer, "_checkpoint_training_state", None)
+    if raw_state is None:
+        raise ValueError(
+            "resume requires a representation pretrainer checkpoint with embedded self-training state"
+        )
+    if not isinstance(raw_state, Mapping):
+        raise ValueError(
+            f"checkpoint training_state must be a mapping, got {type(raw_state).__name__}"
+        )
+
+    version = raw_state.get("format_version")
+    if version != TRAINING_STATE_FORMAT_VERSION:
+        raise ValueError(
+            "Unsupported self-training state format_version "
+            f"(got {version!r}, expected {TRAINING_STATE_FORMAT_VERSION})"
+        )
+
+    completed_rounds = raw_state.get("completed_rounds")
+    if not isinstance(completed_rounds, int) or completed_rounds < 0:
+        raise ValueError("checkpoint training_state.completed_rounds must be a non-negative integer")
+
+    raw_buffer_capacity = raw_state.get("buffer_capacity")
+    if not isinstance(raw_buffer_capacity, int) or raw_buffer_capacity < 1:
+        raise ValueError("checkpoint training_state.buffer_capacity must be a positive integer")
+
+    raw_recent_games = raw_state.get("recent_games")
+    if not isinstance(raw_recent_games, (list, tuple)):
+        raise ValueError("checkpoint training_state.recent_games must be a list")
+
+    buffer_capacity = max(loop_config.effective_buffer_capacity(), raw_buffer_capacity, len(raw_recent_games) or 1)
+    buffer = RecentGamesBuffer(buffer_capacity)
+    for raw_game in raw_recent_games:
+        buffer.push(_outcome_from_mapping(raw_game))
+
+    raw_optimizer_state = raw_state.get("optimizer_state_dict")
+    if raw_optimizer_state is None:
+        raise ValueError("checkpoint training_state is missing optimizer_state_dict")
+    try:
+        optimizer.load_state_dict(raw_optimizer_state)
+    except ValueError as exc:
+        raise ValueError(f"checkpoint training_state has incompatible optimizer_state_dict: {exc}") from exc
+
+    return completed_rounds, buffer, buffer_capacity
+
+
+def _validate_resume_model_config(
+    checkpoint_model_config: ModelConfig,
+    *,
+    requested_model_config: ModelConfig | None,
+    model_config_overrides: Mapping[str, Any] | None,
+) -> None:
+    if requested_model_config is not None and requested_model_config != checkpoint_model_config:
+        raise ValueError(
+            "Requested model_config does not match resume checkpoint model_config."
+        )
+    if not model_config_overrides:
+        return
+    mismatches: list[str] = []
+    for key, value in model_config_overrides.items():
+        checkpoint_value = getattr(checkpoint_model_config, key)
+        if checkpoint_value != value:
+            mismatches.append(f"{key}={value!r} (checkpoint has {checkpoint_value!r})")
+    if mismatches:
+        raise ValueError(
+            "Requested model config does not match resume checkpoint: "
+            + ", ".join(mismatches)
+        )
+
+
 def _load_corpus_records(loop_config: SelfTrainLoopConfig) -> tuple[GameCorpusRecord, ...] | None:
     if loop_config.pgn_path is None:
         return None
@@ -103,10 +271,18 @@ def _load_corpus_records(loop_config: SelfTrainLoopConfig) -> tuple[GameCorpusRe
     return records
 
 
-def _first_round_has_data(loop_config: SelfTrainLoopConfig) -> bool:
+def _first_round_has_data(
+    loop_config: SelfTrainLoopConfig,
+    *,
+    restored_buffer_size: int,
+) -> bool:
     if loop_config.uses_mix():
-        return loop_config.new_games_per_round > 0 or loop_config.corpus_slots > 0
-    return loop_config.new_games_per_round > 0
+        return (
+            loop_config.new_games_per_round > 0
+            or loop_config.corpus_slots > 0
+            or (loop_config.replay_slots > 0 and restored_buffer_size > 0)
+        )
+    return loop_config.new_games_per_round > 0 or restored_buffer_size > 0
 
 
 def _build_round_train_config(
@@ -192,6 +368,7 @@ def _round_record(
     round_index: int,
     loop_config: SelfTrainLoopConfig,
     train_config: BoundedSelfPlayJointConfig,
+    active_model_config: ModelConfig,
     buffered_games: int,
     metrics: dict[str, float],
     mix_meta: object | None,
@@ -204,6 +381,7 @@ def _round_record(
         "buffered_games": buffered_games,
         "batch_size": train_config.batch_size,
         "new_games_per_round": train_config.new_games_per_round,
+        "effective_model_config": asdict(active_model_config),
         "train_seeds": {
             "sampling_seed": train_config.sampling_seed,
             "joint_batch_seed": train_config.joint_batch_seed,
@@ -218,16 +396,21 @@ def _round_record(
 
 
 def _prepare_metrics_file(path: Path, *, resume: bool) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
     if resume:
-        path.touch(exist_ok=True)
+        if not path.exists():
+            _atomic_write_text(path, "")
         return
-    path.write_text("", encoding="utf-8")
+    _atomic_write_text(path, "")
+
+
+def _append_round_record(path: Path, record: Mapping[str, Any]) -> None:
+    existing = path.read_text(encoding="utf-8") if path.exists() else ""
+    _atomic_write_text(path, existing + json.dumps(dict(record)) + "\n")
 
 
 def run_selftrain_loop(
     *,
-    model_config: ModelConfig,
+    model_config: ModelConfig | None,
     loop_config: SelfTrainLoopConfig,
     pretrainer_checkpoint_path: str | Path,
     planner_checkpoint_path: str | Path,
@@ -235,15 +418,10 @@ def run_selftrain_loop(
     device: torch.device | str,
     resume: bool = False,
     joint_weights: JointPretrainWeights | None = None,
+    model_config_overrides: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Run a bounded self-training loop and keep latest pretrainer/planner checkpoints on disk."""
     dev = torch.device(device) if isinstance(device, str) else device
-    if not _first_round_has_data(loop_config):
-        raise ValueError(
-            "first round cannot sample from an empty replay buffer; set new_games_per_round > 0 "
-            "or provide corpus_slots > 0 with a corpus PGN"
-        )
-
     corpus_records = _load_corpus_records(loop_config)
     pretrainer_path = Path(pretrainer_checkpoint_path)
     planner_path = Path(planner_checkpoint_path)
@@ -252,17 +430,40 @@ def run_selftrain_loop(
 
     if resume:
         pretrainer = load_representation_pretrainer_checkpoint(pretrainer_path, device=dev)
-        active_model_config = getattr(pretrainer, "_checkpoint_model_config", model_config)
+        checkpoint_model_config = getattr(pretrainer, "_checkpoint_model_config", None)
+        if not isinstance(checkpoint_model_config, ModelConfig):
+            raise ValueError("resume checkpoint is missing embedded model_config")
+        _validate_resume_model_config(
+            checkpoint_model_config,
+            requested_model_config=model_config,
+            model_config_overrides=model_config_overrides,
+        )
+        active_model_config = checkpoint_model_config
+        optimizer = build_optimizer(pretrainer, learning_rate=loop_config.learning_rate)
+        completed_rounds, buffer, buffer_capacity = _restore_training_state(
+            pretrainer,
+            loop_config=loop_config,
+            optimizer=optimizer,
+        )
     else:
-        active_model_config = model_config
+        active_model_config = model_config or ModelConfig()
         pretrainer = RepresentationPretrainer(active_model_config).to(dev)
         setattr(pretrainer, "_checkpoint_model_config", active_model_config)
+        optimizer = build_optimizer(pretrainer, learning_rate=loop_config.learning_rate)
+        buffer_capacity = loop_config.effective_buffer_capacity()
+        buffer = RecentGamesBuffer(buffer_capacity)
+        completed_rounds = 0
 
-    optimizer = build_optimizer(pretrainer, learning_rate=loop_config.learning_rate)
-    buffer = RecentGamesBuffer(loop_config.effective_buffer_capacity())
+    if not _first_round_has_data(loop_config, restored_buffer_size=len(buffer)):
+        raise ValueError(
+            "first round cannot sample from an empty replay buffer; set new_games_per_round > 0 "
+            "or provide corpus_slots > 0 with a corpus PGN"
+        )
+
     records: list[dict[str, Any]] = []
 
-    for round_index in range(1, loop_config.rounds + 1):
+    for local_round_index in range(1, loop_config.rounds + 1):
+        round_index = completed_rounds + local_round_index
         train_config = _build_round_train_config(
             loop_config,
             round_index=round_index,
@@ -286,29 +487,35 @@ def run_selftrain_loop(
             model_config=active_model_config,
             train_config=train_config,
         )
-        save_representation_pretrainer_checkpoint(
-            pretrainer,
-            pretrainer_path,
-            model_config=active_model_config,
-        )
-        _export_latest_planner(
-            pretrainer,
-            model_config=active_model_config,
-            planner_checkpoint_path=planner_path,
-        )
         record = _round_record(
             round_index=round_index,
             loop_config=loop_config,
             train_config=train_config,
+            active_model_config=active_model_config,
             buffered_games=len(buffer),
             metrics=result.metrics,
             mix_meta=result.mix_meta,
             pretrainer_checkpoint_path=pretrainer_path,
             planner_checkpoint_path=planner_path,
         )
-        with metrics_path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(record))
-            handle.write("\n")
+        training_state = _serialize_training_state(
+            completed_rounds=round_index,
+            buffer=buffer,
+            buffer_capacity=buffer_capacity,
+            optimizer=optimizer,
+        )
+        save_representation_pretrainer_checkpoint(
+            pretrainer,
+            pretrainer_path,
+            model_config=active_model_config,
+            training_state=training_state,
+        )
+        _export_latest_planner(
+            pretrainer,
+            model_config=active_model_config,
+            planner_checkpoint_path=planner_path,
+        )
+        _append_round_record(metrics_path, record)
         records.append(record)
 
     return records

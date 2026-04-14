@@ -31,6 +31,13 @@ def test_sample_game_histories_from_buffer_empty_raises() -> None:
         sample_game_histories_from_buffer(buf, batch_size=1, rng=random.Random(0))
 
 
+def test_bounded_selfplay_joint_config_requires_real_mask_probability() -> None:
+    with pytest.raises(ValueError, match="mask_probability"):
+        BoundedSelfPlayJointConfig(mask_probability=-0.01)
+    with pytest.raises(ValueError, match="mask_probability"):
+        BoundedSelfPlayJointConfig(mask_probability=1.01)
+
+
 def test_run_selfplay_joint_train_round_generates_data_and_returns_metrics() -> None:
     buf = RecentGamesBuffer(capacity=8)
     white = ScriptedMoveSelector(["f2f3", "g2g4"])
