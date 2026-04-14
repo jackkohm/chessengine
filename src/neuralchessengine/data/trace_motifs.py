@@ -14,23 +14,8 @@ from pathlib import Path
 
 import chess
 
+from neuralchessengine.data.motif_constants import TACTICAL_MOTIF_DIM, TACTICAL_MOTIF_LABELS
 from neuralchessengine.data.puzzle_corpus import PuzzleCorpusRecord, load_puzzle_corpus
-
-# Alphabetical canonical slots (fixed size; do not reorder without migrating saved tensors).
-TACTICAL_MOTIF_LABELS: tuple[str, ...] = (
-    "advantage",
-    "deflection",
-    "discovered_attack",
-    "fork",
-    "mate",
-    "pin",
-    "promotion",
-    "sacrifice",
-    "skewer",
-    "trapped",
-)
-
-TACTICAL_MOTIF_DIM: int = len(TACTICAL_MOTIF_LABELS)
 
 _LABEL_TO_INDEX: dict[str, int] = {name: idx for idx, name in enumerate(TACTICAL_MOTIF_LABELS)}
 

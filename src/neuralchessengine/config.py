@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from neuralchessengine.board.move_vocab import MOVE_VOCAB
-from neuralchessengine.data.trace_motifs import TACTICAL_MOTIF_DIM
+from neuralchessengine.data.motif_constants import TACTICAL_MOTIF_DIM
 
 
 @dataclass(frozen=True)
