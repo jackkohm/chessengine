@@ -46,7 +46,7 @@ def test_run_selfplay_joint_train_round_generates_data_and_returns_metrics() -> 
         joint_batch_seed=7,
         self_play_config=SelfPlayConfig(start_fen=chess.STARTING_FEN, max_plies=40),
     )
-    metrics = run_selfplay_joint_train_round(
+    result = run_selfplay_joint_train_round(
         model,
         optimizer,
         buf,
@@ -59,8 +59,8 @@ def test_run_selfplay_joint_train_round_generates_data_and_returns_metrics() -> 
     )
     assert len(buf) == 1
     assert buf.as_tuple()[0].history.moves == ("f2f3", "e7e5", "g2g4", "d8h4")
-    assert math.isfinite(metrics["loss"])
-    assert "masked_square_loss" in metrics
+    assert math.isfinite(result.metrics["loss"])
+    assert "masked_square_loss" in result.metrics
 
 
 def test_run_selfplay_joint_train_round_replays_buffer_without_new_games() -> None:
@@ -86,7 +86,7 @@ def test_run_selfplay_joint_train_round_replays_buffer_without_new_games() -> No
     )
     white = ScriptedMoveSelector(["e2e4"])
     black = ScriptedMoveSelector(["e7e5"])
-    metrics = run_selfplay_joint_train_round(
+    result = run_selfplay_joint_train_round(
         model,
         optimizer,
         buf,
@@ -98,7 +98,7 @@ def test_run_selfplay_joint_train_round_replays_buffer_without_new_games() -> No
         train_config=train_cfg,
     )
     assert len(buf) == 1
-    assert math.isfinite(metrics["loss"])
+    assert math.isfinite(result.metrics["loss"])
     # Selectors must not run when new_games_per_round is 0
     assert white._planned == ["e2e4"]
     assert black._planned == ["e7e5"]
