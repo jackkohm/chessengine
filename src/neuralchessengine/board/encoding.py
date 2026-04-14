@@ -2,7 +2,8 @@ import chess
 import numpy as np
 import torch
 
-from neuralchessengine.board.move_vocab import legal_move_mask
+from neuralchessengine.board.history import HistoricalPosition
+from neuralchessengine.board.move_vocab import legal_move_mask, move_to_index
 from neuralchessengine.board.state import BoardBatch
 
 PIECE_TO_TOKEN = {
@@ -22,6 +23,7 @@ PIECE_TO_TOKEN = {
 }
 
 MASK_TOKEN = 13
+HISTORY_PAD_TOKEN = 0
 
 
 def _encode_square_tokens(board: chess.Board) -> np.ndarray:
@@ -51,13 +53,53 @@ def _encode_global_features(board: chess.Board) -> np.ndarray:
     )
 
 
-def encode_fens(fens: list[str]) -> BoardBatch:
+def encode_fens(fens: list[str], history_len: int = 8) -> BoardBatch:
     boards = [chess.Board(fen) for fen in fens]
     square_tokens = np.stack([_encode_square_tokens(board) for board in boards], axis=0)
     global_features = np.stack([_encode_global_features(board) for board in boards], axis=0)
     masks = np.stack([legal_move_mask(board) for board in boards], axis=0)
+    batch_size = len(fens)
     return BoardBatch(
         square_tokens=torch.from_numpy(square_tokens),
         global_features=torch.from_numpy(global_features),
         legal_move_mask=torch.from_numpy(masks),
+        history_tokens=torch.full((batch_size, history_len), HISTORY_PAD_TOKEN, dtype=torch.long),
+        history_mask=torch.zeros((batch_size, history_len), dtype=torch.bool),
+        history_irreversible=torch.zeros((batch_size, history_len), dtype=torch.bool),
+    )
+
+
+def encode_history_positions(positions: list[HistoricalPosition], history_len: int = 8) -> BoardBatch:
+    if history_len <= 0:
+        raise ValueError("encode_history_positions requires history_len >= 1")
+    if not positions:
+        raise ValueError("encode_history_positions requires at least one position")
+
+    encoded = encode_fens([position.fen for position in positions], history_len=history_len)
+    history_tokens = encoded.history_tokens.clone()
+    history_mask = encoded.history_mask.clone()
+    history_irreversible = encoded.history_irreversible.clone()
+
+    for row_idx, position in enumerate(positions):
+        if len(position.recent_moves) != len(position.recent_irreversible):
+            raise ValueError("encode_history_positions requires move and irreversible histories to align")
+        if len(position.recent_moves) > history_len:
+            raise ValueError("encode_history_positions received more moves than history_len")
+
+        start_idx = history_len - len(position.recent_moves)
+        for offset, (uci, is_irreversible) in enumerate(
+            zip(position.recent_moves, position.recent_irreversible, strict=True),
+            start=start_idx,
+        ):
+            history_tokens[row_idx, offset] = move_to_index(uci) + 1
+            history_mask[row_idx, offset] = True
+            history_irreversible[row_idx, offset] = is_irreversible
+
+    return BoardBatch(
+        square_tokens=encoded.square_tokens,
+        global_features=encoded.global_features,
+        legal_move_mask=encoded.legal_move_mask,
+        history_tokens=history_tokens,
+        history_mask=history_mask,
+        history_irreversible=history_irreversible,
     )

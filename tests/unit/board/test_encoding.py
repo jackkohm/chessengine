@@ -18,6 +18,15 @@ def test_encode_fens_returns_square_tokens_globals_and_legal_mask() -> None:
     assert bool(batch.legal_move_mask[0, move_to_index("e2e4")])
 
 
+def test_encode_fens_emits_explicit_empty_history() -> None:
+    batch = encode_fens([chess.STARTING_FEN])
+
+    assert batch.history_tokens.shape == (1, 8)
+    assert batch.history_mask.shape == (1, 8)
+    assert batch.history_irreversible.shape == (1, 8)
+    assert not batch.history_mask.any()
+
+
 def test_encode_fens_starting_position_tokens_and_globals_match_fen() -> None:
     batch = encode_fens([chess.STARTING_FEN])
     tokens = batch.square_tokens[0]
