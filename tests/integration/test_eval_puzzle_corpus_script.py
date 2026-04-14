@@ -10,6 +10,7 @@ from pathlib import Path
 import torch
 
 from neuralchessengine.config import ModelConfig
+from neuralchessengine.data.puzzle_corpus import load_puzzle_corpus
 from neuralchessengine.model.recurrent import RecurrentPlanner
 from neuralchessengine.runtime.planner_checkpoint import save_recurrent_planner_checkpoint
 
@@ -18,6 +19,7 @@ FIXTURE = ROOT / "tests" / "fixtures" / "puzzles" / "lichess_sample.csv"
 
 
 def test_eval_puzzle_corpus_script_json_summary(tmp_path: Path) -> None:
+    corpus = load_puzzle_corpus(FIXTURE)
     cfg = ModelConfig(
         d_model=64,
         num_heads=4,
@@ -50,6 +52,11 @@ def test_eval_puzzle_corpus_script_json_summary(tmp_path: Path) -> None:
     )
     assert proc.returncode == 0, proc.stderr
     payload = json.loads(proc.stdout.strip())
-    assert payload["num_puzzles"] == 2
+    assert payload["num_puzzles"] == len(corpus.puzzles)
+    assert payload["num_rejected"] == len(corpus.rejected)
+    assert 0 <= payload["num_correct"] <= len(corpus.puzzles)
     assert "accuracy" in payload
     assert payload["metric"]
+    assert payload["checkpoint"] == str(ckpt)
+    assert payload["puzzle_csv"] == str(FIXTURE)
+    assert payload["device"] == "cpu"

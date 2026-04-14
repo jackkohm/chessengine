@@ -70,7 +70,10 @@ def main() -> None:
 
     acc_display = "nan" if summary.num_puzzles == 0 else f"{summary.accuracy:.4f}"
     print(summary.metric)
-    print(f"  puzzles={summary.num_puzzles} correct={summary.num_correct} accuracy={acc_display}")
+    print(
+        f"  puzzles={summary.num_puzzles} rejected={summary.num_rejected} "
+        f"correct={summary.num_correct} accuracy={acc_display}"
+    )
     print(f"  checkpoint={args.checkpoint}")
     print(f"  puzzle_csv={args.puzzle_csv}")
     print(f"  device={args.device}")

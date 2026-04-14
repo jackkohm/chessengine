@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import torch
@@ -27,11 +27,13 @@ class PuzzleFirstMoveEvalSummary:
     num_puzzles: int
     num_correct: int
     accuracy: float
+    num_rejected: int = 0
 
     def to_json_dict(self) -> dict[str, float | int | str | None]:
         return {
             "metric": self.metric,
             "num_puzzles": self.num_puzzles,
+            "num_rejected": self.num_rejected,
             "num_correct": self.num_correct,
             "accuracy": None if math.isnan(self.accuracy) else self.accuracy,
         }
@@ -84,4 +86,5 @@ def evaluate_puzzle_csv_first_move_top1(
             history_len=history_len,
         )
 
-    return evaluate_puzzle_first_move_top1(load_result.puzzles, predict_uci=predict_uci)
+    summary = evaluate_puzzle_first_move_top1(load_result.puzzles, predict_uci=predict_uci)
+    return replace(summary, num_rejected=len(load_result.rejected))

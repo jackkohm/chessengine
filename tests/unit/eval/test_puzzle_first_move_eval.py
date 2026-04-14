@@ -34,6 +34,7 @@ def test_evaluate_puzzle_first_move_top1_all_correct() -> None:
     assert summary.metric == PUZZLE_FIRST_MOVE_TOP1_METRIC
     assert summary.num_puzzles == 2
     assert summary.num_correct == 2
+    assert summary.num_rejected == 0
     assert summary.accuracy == pytest.approx(1.0)
 
 
@@ -46,6 +47,7 @@ def test_evaluate_puzzle_first_move_top1_partial() -> None:
     summary = evaluate_puzzle_first_move_top1(corpus.puzzles, predict_uci=predict)
     assert summary.num_puzzles == 2
     assert summary.num_correct == 1
+    assert summary.num_rejected == 0
     assert summary.accuracy == pytest.approx(0.5)
 
 
@@ -53,10 +55,12 @@ def test_evaluate_puzzle_first_move_top1_empty() -> None:
     summary = evaluate_puzzle_first_move_top1((), predict_uci=lambda _f: "e2e4")
     assert summary.num_puzzles == 0
     assert summary.num_correct == 0
+    assert summary.num_rejected == 0
     assert math.isnan(summary.accuracy)
 
 
 def test_evaluate_puzzle_csv_first_move_top1_wires_checkpoint(tmp_path: Path) -> None:
+    corpus = load_puzzle_corpus(FIXTURE)
     cfg = ModelConfig(
         d_model=64,
         num_heads=4,
@@ -74,6 +78,7 @@ def test_evaluate_puzzle_csv_first_move_top1_wires_checkpoint(tmp_path: Path) ->
         checkpoint_path=str(ckpt),
         device=torch.device("cpu"),
     )
-    assert summary.num_puzzles == 2
+    assert summary.num_puzzles == len(corpus.puzzles)
+    assert summary.num_rejected == len(corpus.rejected)
     assert summary.metric == PUZZLE_FIRST_MOVE_TOP1_METRIC
-    assert 0 <= summary.num_correct <= 2
+    assert 0 <= summary.num_correct <= len(corpus.puzzles)
