@@ -1,0 +1,9 @@
+FEN,WDL,DTM,DTZ,Source
+4k3/8/8/8/8/8/4K3/7R w - - 0 1,W,1,1,syzygy-manual
+4k3/8/8/8/8/8/4K3/6QR w - - 0 1,draw,,0,gaviota-import
+4k3/8/8/8/8/8/4K3/5BQR w - - 0 1,LOSS,7,,
+not a fen,win,1,1,broken-export
+rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1,draw,,0,opening-snapshot
+4k3/8/8/8/8/8/4K3/7R w - - 0 1,maybe,1,1,unknown-label
+4k3/8/8/8/8/8/4K3/7R w - - 0 1,win,mate soon,1,bad-dtm
+4k3/8/8/8/8/8/4K3/6QR w - - 0 1,draw,2,later,bad-dtz
