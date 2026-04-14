@@ -32,4 +32,5 @@ def run_search_trace_supervised_smoke(
         summary = summarize_outputs(outputs, batch)
 
     summary["loss"] = metrics["loss"]
+    summary["top_n_ranking_loss"] = metrics["top_n_ranking_loss"]
     return summary

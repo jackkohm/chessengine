@@ -33,6 +33,8 @@ def test_total_loss_equals_sum_of_reported_components() -> None:
     )
     batch = SimpleNamespace(
         policy_targets=torch.tensor([[1.0, 0.0, 0.0]], dtype=torch.float32),
+        top_n_policy_indices=torch.tensor([[0, 1, 2]], dtype=torch.long),
+        top_n_policy_mask=torch.tensor([[True, True, True]]),
         wdl_targets=torch.tensor([[0.7, 0.2, 0.1]], dtype=torch.float32),
         mate_distance_targets=torch.tensor([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]], dtype=torch.float32),
         conversion_targets=torch.tensor([[0.0, 1.0, 0.0, 0.0]], dtype=torch.float32),
@@ -45,6 +47,7 @@ def test_total_loss_equals_sum_of_reported_components() -> None:
     loss, metrics = total_loss(outputs, batch)
     component_sum = (
         metrics["policy_loss"]
+        + metrics["top_n_ranking_loss"]
         + metrics["wdl_loss"]
         + metrics["mate_distance_loss"]
         + metrics["conversion_loss"]
@@ -56,6 +59,36 @@ def test_total_loss_equals_sum_of_reported_components() -> None:
 
     assert torch.allclose(loss.detach(), component_sum)
     assert torch.allclose(metrics["loss"], component_sum)
+    assert metrics["top_n_ranking_loss"] > 0.0
+
+
+def test_total_loss_masks_top_n_ranking_loss_without_successive_pairs() -> None:
+    outputs = SimpleNamespace(
+        policy_logits=torch.tensor([[2.0, 0.0, float("-inf")]], dtype=torch.float32),
+        wdl_logits=torch.tensor([[0.3, -0.2, 0.1]], dtype=torch.float32),
+        mate_distance_logits=torch.tensor([[0.4, -0.1, 0.0, 0.2, -0.3, 0.1]], dtype=torch.float32),
+        conversion_logits=torch.tensor([[0.2, 0.1, -0.4, 0.0]], dtype=torch.float32),
+        move_quality_logits=torch.tensor([[0.1, 0.2]], dtype=torch.float32),
+        collapse_logits=torch.tensor([[0.5, -0.4]], dtype=torch.float32),
+        uncertainty=torch.tensor([0.25], dtype=torch.float32),
+        halting_logits=torch.tensor([0.15], dtype=torch.float32),
+    )
+    batch = SimpleNamespace(
+        policy_targets=torch.tensor([[1.0, 0.0, 0.0]], dtype=torch.float32),
+        top_n_policy_indices=torch.tensor([[0, 0, 0]], dtype=torch.long),
+        top_n_policy_mask=torch.tensor([[True, False, False]]),
+        wdl_targets=torch.tensor([[0.7, 0.2, 0.1]], dtype=torch.float32),
+        mate_distance_targets=torch.tensor([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]], dtype=torch.float32),
+        conversion_targets=torch.tensor([[0.0, 1.0, 0.0, 0.0]], dtype=torch.float32),
+        move_quality_targets=torch.tensor([[0.0, 1.0]], dtype=torch.float32),
+        collapse_targets=torch.tensor([[1.0, 0.0]], dtype=torch.float32),
+        uncertainty_targets=torch.tensor([0.5], dtype=torch.float32),
+        halting_targets=torch.tensor([1.0], dtype=torch.float32),
+    )
+
+    _, metrics = total_loss(outputs, batch)
+
+    assert torch.allclose(metrics["top_n_ranking_loss"], torch.tensor(0.0))
 
 
 def test_train_step_returns_finite_loss_and_updates_model() -> None:

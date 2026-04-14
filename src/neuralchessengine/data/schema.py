@@ -9,6 +9,8 @@ from neuralchessengine.board.state import BoardBatch
 class TraceBatch:
     board: BoardBatch
     policy_targets: torch.Tensor
+    top_n_policy_indices: torch.Tensor
+    top_n_policy_mask: torch.Tensor
     wdl_targets: torch.Tensor
     mate_distance_targets: torch.Tensor
     conversion_targets: torch.Tensor
@@ -21,6 +23,8 @@ class TraceBatch:
         return TraceBatch(
             board=self.board.to(device),
             policy_targets=self.policy_targets.to(device),
+            top_n_policy_indices=self.top_n_policy_indices.to(device),
+            top_n_policy_mask=self.top_n_policy_mask.to(device),
             wdl_targets=self.wdl_targets.to(device),
             mate_distance_targets=self.mate_distance_targets.to(device),
             conversion_targets=self.conversion_targets.to(device),

@@ -10,6 +10,8 @@ def _assert_trace_batches_equal(a: TraceBatch, b: TraceBatch) -> None:
     assert torch.equal(a.board.global_features, b.board.global_features)
     assert torch.equal(a.board.legal_move_mask, b.board.legal_move_mask)
     assert torch.equal(a.policy_targets, b.policy_targets)
+    assert torch.equal(a.top_n_policy_indices, b.top_n_policy_indices)
+    assert torch.equal(a.top_n_policy_mask, b.top_n_policy_mask)
     assert torch.equal(a.wdl_targets, b.wdl_targets)
     assert torch.equal(a.mate_distance_targets, b.mate_distance_targets)
     assert torch.equal(a.conversion_targets, b.conversion_targets)
@@ -25,6 +27,11 @@ def test_build_synthetic_trace_batch_golden_batch_size_2() -> None:
 
     assert int(batch.policy_targets[0].argmax().item()) == move_to_index("c7c5")
     assert int(batch.policy_targets[1].argmax().item()) == move_to_index("g2g3")
+    assert batch.top_n_policy_indices.tolist() == [
+        [move_to_index("c7c5"), 0, 0],
+        [move_to_index("g2g3"), 0, 0],
+    ]
+    assert batch.top_n_policy_mask.tolist() == [[True, False, False], [True, False, False]]
 
     expected_wdl = torch.tensor(
         [
@@ -84,6 +91,8 @@ def test_synthetic_trace_batch_matches_model_contract() -> None:
 
     assert batch.board.square_tokens.shape == (batch_size, 64)
     assert batch.policy_targets.shape == (batch_size, len(MOVE_VOCAB))
+    assert batch.top_n_policy_indices.shape == (batch_size, 3)
+    assert batch.top_n_policy_mask.shape == (batch_size, 3)
     assert batch.wdl_targets.shape == (batch_size, 3)
     assert batch.mate_distance_targets.shape == (batch_size, 6)
     assert batch.conversion_targets.shape == (batch_size, 4)
@@ -117,6 +126,8 @@ def test_trace_batch_to_moves_nested_tensors_to_cpu() -> None:
     moved = batch.to(device)
 
     assert moved.policy_targets.device == device
+    assert moved.top_n_policy_indices.device == device
+    assert moved.top_n_policy_mask.device == device
     assert moved.wdl_targets.device == device
     assert moved.mate_distance_targets.device == device
     assert moved.conversion_targets.device == device

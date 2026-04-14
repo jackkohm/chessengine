@@ -19,6 +19,8 @@ def test_total_loss_and_search_trace_loss_report_extended_value_components() -> 
     )
     batch = SimpleNamespace(
         policy_targets=torch.tensor([[1.0, 0.0, 0.0]], dtype=torch.float32),
+        top_n_policy_indices=torch.tensor([[0, 1, 2]], dtype=torch.long),
+        top_n_policy_mask=torch.tensor([[True, True, True]]),
         wdl_targets=torch.tensor([[0.7, 0.2, 0.1]], dtype=torch.float32),
         mate_distance_targets=torch.tensor([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]], dtype=torch.float32),
         conversion_targets=torch.tensor([[0.0, 1.0, 0.0, 0.0]], dtype=torch.float32),
@@ -90,6 +92,7 @@ def test_total_loss_and_search_trace_loss_report_extended_value_components() -> 
 
     assert "mate_distance_loss" in train_metrics
     assert "conversion_loss" in train_metrics
+    assert "top_n_ranking_loss" in train_metrics
     assert "branch_reply_loss" in trace_metrics
     assert "branch_continuation_loss" in trace_metrics
     assert "branch_wdl_loss" in trace_metrics
