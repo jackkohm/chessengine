@@ -31,6 +31,7 @@ import chess
 import torch
 
 from neuralchessengine.board.encoding import encode_history_positions
+from neuralchessengine.engine.uci import ComputeLimits
 from neuralchessengine.board.history import historical_position_from_board
 from neuralchessengine.board.move_vocab import index_to_move
 from neuralchessengine.runtime.adaptive_inference import AdaptiveInferenceResult, adaptive_recurrent_inference
@@ -38,6 +39,7 @@ from neuralchessengine.runtime.research_microplan_inference import (
     ResearchMicroplanInferenceResult,
     research_inference_with_microplan,
 )
+from neuralchessengine.runtime.uci_compute_mapping import uci_compute_limits_to_model_inference
 
 if TYPE_CHECKING:
     from neuralchessengine.board.state import BoardBatch
@@ -162,6 +164,35 @@ class ModelMoveSelector:
         return uci_from_masked_policy_argmax(policy, legal)
 
 
+def select_uci_move_with_limits(
+    planner: RecurrentPlanner,
+    board: chess.Board,
+    limits: ComputeLimits,
+    *,
+    device: torch.device | None = None,
+    history_len: int = 8,
+    default_steps: int = 4,
+    max_recurrent_cap: int = 32,
+) -> str:
+    """Run masked-argmax selection using a :class:`~neuralchessengine.engine.uci.ComputeLimits` budget."""
+    dev = device or torch.device("cpu")
+    budget = uci_compute_limits_to_model_inference(
+        limits,
+        board=board,
+        default_steps=default_steps,
+        max_recurrent_cap=max_recurrent_cap,
+    )
+    selector = ModelMoveSelector(
+        planner,
+        device=dev,
+        max_recurrent_steps=budget.max_recurrent_steps,
+        history_len=history_len,
+        use_research_microplan=budget.use_research_microplan,
+        post_microplan_refinement_steps=budget.post_microplan_refinement_steps,
+    )
+    return selector.select_move(board)
+
+
 def infer_uci_move(
     planner: RecurrentPlanner,
     fen: str,
@@ -171,10 +202,27 @@ def infer_uci_move(
     history_len: int = 8,
     use_research_microplan: bool = False,
     post_microplan_refinement_steps: int = 0,
+    limits: ComputeLimits | None = None,
+    max_recurrent_cap: int = 32,
 ) -> str:
-    """Encode ``fen``, run inference, return one UCI move (legal masked argmax)."""
+    """Encode ``fen``, run inference, return one UCI move (legal masked argmax).
+
+    When ``limits`` is set, recurrent/micro-plan knobs come from
+    :func:`~neuralchessengine.runtime.uci_compute_mapping.uci_compute_limits_to_model_inference`
+    (``max_recurrent_steps`` is used only as ``default_steps`` for that mapper).
+    """
     dev = device or torch.device("cpu")
     board = chess.Board(fen)
+    if limits is not None:
+        return select_uci_move_with_limits(
+            planner,
+            board,
+            limits,
+            device=dev,
+            history_len=history_len,
+            default_steps=max_recurrent_steps,
+            max_recurrent_cap=max_recurrent_cap,
+        )
     selector = ModelMoveSelector(
         planner,
         device=dev,
