@@ -164,8 +164,6 @@ def test_infer_single_move_script_with_checkpoint(tmp_path: Path) -> None:
             str(ckpt),
             "--device",
             "cpu",
-            "--steps",
-            str(cfg.num_recurrent_steps),
         ],
         cwd=str(repo_root),
         capture_output=True,
@@ -177,13 +175,7 @@ def test_infer_single_move_script_with_checkpoint(tmp_path: Path) -> None:
     assert len(uci) == 4 or len(uci) == 5  # e2e4 or e7e8q
 
 
-def test_infer_single_move_checkpoint_mismatch_steps_exits_nonzero(tmp_path: Path) -> None:
-    cfg = _tiny_config()
-    torch.manual_seed(1)
-    planner = RecurrentPlanner(cfg)
-    ckpt = tmp_path / "planner2.pt"
-    save_recurrent_planner_checkpoint(planner, ckpt, model_config=cfg)
-
+def test_infer_single_move_rejects_non_positive_steps(tmp_path: Path) -> None:
     repo_root = Path(__file__).resolve().parents[3]
     script = repo_root / "scripts" / "infer_single_move.py"
     proc = subprocess.run(
@@ -191,12 +183,8 @@ def test_infer_single_move_checkpoint_mismatch_steps_exits_nonzero(tmp_path: Pat
             sys.executable,
             str(script),
             chess.STARTING_FEN,
-            "--checkpoint",
-            str(ckpt),
-            "--device",
-            "cpu",
             "--steps",
-            "99",
+            "0",
         ],
         cwd=str(repo_root),
         capture_output=True,
@@ -204,3 +192,4 @@ def test_infer_single_move_checkpoint_mismatch_steps_exits_nonzero(tmp_path: Pat
         check=False,
     )
     assert proc.returncode != 0
+    assert "--steps must be >= 1" in proc.stderr

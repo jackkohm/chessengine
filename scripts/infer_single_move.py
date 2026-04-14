@@ -25,7 +25,12 @@ def main() -> None:
         default=chess.STARTING_FEN,
         help="FEN (default: starting position)",
     )
-    parser.add_argument("--steps", type=int, default=4, help="Max recurrent planner steps (ignored if --checkpoint)")
+    parser.add_argument(
+        "--steps",
+        type=int,
+        default=None,
+        help="Max recurrent planner steps (defaults to checkpoint metadata when --checkpoint is used)",
+    )
     parser.add_argument("--seed", type=int, default=0, help="RNG seed when not using --checkpoint")
     parser.add_argument(
         "--checkpoint",
@@ -48,16 +53,16 @@ def main() -> None:
 
     if args.checkpoint:
         planner = load_recurrent_planner_checkpoint(args.checkpoint, device=dev)
-        if args.steps != planner.num_recurrent_steps:
-            raise SystemExit(
-                f"--steps ({args.steps}) must match checkpoint num_recurrent_steps ({planner.num_recurrent_steps})"
-            )
-        max_steps = planner.num_recurrent_steps
+        max_steps = planner.num_recurrent_steps if args.steps is None else args.steps
     else:
         torch.manual_seed(args.seed)
-        planner = RecurrentPlanner(ModelConfig(num_recurrent_steps=args.steps))
+        max_steps = 4 if args.steps is None else args.steps
+        if max_steps < 1:
+            raise SystemExit("--steps must be >= 1")
+        planner = RecurrentPlanner(ModelConfig(num_recurrent_steps=max_steps))
         planner.to(dev)
-        max_steps = args.steps
+    if max_steps < 1:
+        raise SystemExit("--steps must be >= 1")
 
     uci = infer_uci_move(planner, args.fen, device=dev, max_recurrent_steps=max_steps)
     print(uci)
