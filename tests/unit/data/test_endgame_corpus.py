@@ -1,5 +1,7 @@
 from pathlib import Path
+import re
 
+import pytest
 from neuralchessengine.data.endgame_corpus import (
     EndgameRejectionKind,
     EndgameWDL,
@@ -80,3 +82,34 @@ def test_summarize_endgame_corpus_counts_results_and_piece_buckets() -> None:
         EndgameRejectionKind.INVALID_DTM: 1,
         EndgameRejectionKind.INVALID_DTZ: 1,
     }
+
+
+@pytest.mark.parametrize(
+    ("header_row", "data_row", "duplicate_name"),
+    [
+        (
+            "FEN,WDL,DTM,DTZ,Source,FEN",
+            "4k3/8/8/8/8/8/4K3/7R w - - 0 1,win,1,1,syzygy,4k3/8/8/8/8/8/4K3/6QR w - - 0 1",
+            "FEN",
+        ),
+        (
+            "FEN,WDL,DTM,DTZ,Source,Extra,Extra",
+            "4k3/8/8/8/8/8/4K3/7R w - - 0 1,win,1,1,syzygy,left,right",
+            "Extra",
+        ),
+    ],
+)
+def test_load_endgame_corpus_rejects_duplicate_header_names(
+    tmp_path: Path,
+    header_row: str,
+    data_row: str,
+    duplicate_name: str,
+) -> None:
+    duplicate_headers_csv = tmp_path / "duplicate_headers.csv"
+    duplicate_headers_csv.write_text(f"{header_row}\n{data_row}\n", encoding="utf-8")
+
+    with pytest.raises(
+        ValueError,
+        match=re.escape(f"endgame CSV has duplicate header names: {duplicate_name}"),
+    ):
+        load_endgame_corpus(duplicate_headers_csv)

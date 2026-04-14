@@ -103,8 +103,11 @@ def load_endgame_corpus(path: Path) -> EndgameCorpusLoadResult:
     rejected: list[RejectedEndgameRecord] = []
 
     with path.open("r", encoding="utf-8-sig", newline="") as handle:
-        reader = csv.DictReader(handle)
-        _validate_required_columns(reader.fieldnames)
+        header_reader = csv.reader(handle)
+        fieldnames = next(header_reader, None)
+        _validate_required_columns(fieldnames)
+        _validate_unique_columns(fieldnames)
+        reader = csv.DictReader(handle, fieldnames=fieldnames)
 
         for index, row in enumerate(reader, start=1):
             try:
@@ -210,6 +213,13 @@ def _validate_required_columns(fieldnames: list[str] | None) -> None:
     if missing:
         joined = ", ".join(missing)
         raise ValueError(f"endgame CSV is missing required columns: {joined}")
+
+
+def _validate_unique_columns(fieldnames: list[str]) -> None:
+    duplicates = list(dict.fromkeys(name for name in fieldnames if fieldnames.count(name) > 1))
+    if duplicates:
+        joined = ", ".join(duplicates)
+        raise ValueError(f"endgame CSV has duplicate header names: {joined}")
 
 
 def _clean_field(value: str | None) -> str | None:
