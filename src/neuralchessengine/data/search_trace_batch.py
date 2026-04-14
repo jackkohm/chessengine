@@ -1,6 +1,8 @@
+import hashlib
 import math
-import chess
 from dataclasses import dataclass
+
+import chess
 
 import torch
 import torch.nn.functional as F
@@ -23,7 +25,9 @@ class SearchTraceBatch:
     branch_reply_targets: torch.Tensor
     branch_reply_legal_masks: torch.Tensor
     branch_hazard_targets: torch.Tensor
+    branch_continuation_targets: torch.Tensor
     branch_wdl_targets: torch.Tensor
+    branch_diversity_targets: torch.Tensor
     branch_uncertainty_targets: torch.Tensor
     wdl_targets: torch.Tensor
     mate_distance_targets: torch.Tensor
@@ -45,7 +49,9 @@ class SearchTraceBatch:
             branch_reply_targets=self.branch_reply_targets.to(device),
             branch_reply_legal_masks=self.branch_reply_legal_masks.to(device),
             branch_hazard_targets=self.branch_hazard_targets.to(device),
+            branch_continuation_targets=self.branch_continuation_targets.to(device),
             branch_wdl_targets=self.branch_wdl_targets.to(device),
+            branch_diversity_targets=self.branch_diversity_targets.to(device),
             branch_uncertainty_targets=self.branch_uncertainty_targets.to(device),
             wdl_targets=self.wdl_targets.to(device),
             mate_distance_targets=self.mate_distance_targets.to(device),
@@ -141,11 +147,34 @@ def _derive_search_sensitivity_mask(selected_snapshots) -> torch.Tensor:
     return torch.stack(dense_masks, dim=0)
 
 
-def _branch_targets(records: list[SearchTraceRecord], num_branches: int):
+def _post_reply_continuation_bucket(board: chess.Board, num_buckets: int) -> int:
+    if num_buckets < 1:
+        raise ValueError("branch continuation buckets must be at least 1")
+    ep_square = chess.square_name(board.ep_square) if board.ep_square is not None else "-"
+    # Hash the post-reply continuation state using the legal-position fields that
+    # define future play, while ignoring move clocks that do not change semantics.
+    state_key = " ".join((board.board_fen(), "w" if board.turn else "b", board.castling_xfen(), ep_square))
+    digest = hashlib.blake2b(state_key.encode("ascii"), digest_size=8).digest()
+    return int.from_bytes(digest, "big") % num_buckets
+
+
+def _branch_diversity_targets(branch_continuation_targets: torch.Tensor) -> torch.Tensor:
+    if branch_continuation_targets.ndim != 2:
+        raise ValueError("branch diversity targets require [batch, num_branches] continuation codes")
+    batch_size, num_branches = branch_continuation_targets.shape
+    if num_branches <= 1:
+        return torch.zeros((batch_size, num_branches), dtype=torch.float32)
+    different_bucket = branch_continuation_targets.unsqueeze(-1) != branch_continuation_targets.unsqueeze(-2)
+    same_branch = torch.eye(num_branches, dtype=torch.bool).unsqueeze(0)
+    return (different_bucket & ~same_branch).to(torch.float32).sum(dim=-1) / float(num_branches - 1)
+
+
+def _branch_targets(records: list[SearchTraceRecord], num_branches: int, branch_continuation_buckets: int):
     move_targets = []
     reply_targets = []
     reply_legal_masks = []
     hazard_targets = []
+    continuation_targets = []
     wdl_targets = []
     for record in records:
         if len(record.branches) < num_branches:
@@ -161,6 +190,7 @@ def _branch_targets(records: list[SearchTraceRecord], num_branches: int):
         reply_target_rows = []
         reply_legal_rows = []
         reply_wdl_rows = []
+        continuation_code_rows = []
         for branch in selected_branches:
             child = root_board.copy(stack=False)
             child.push(chess.Move.from_uci(branch.move))
@@ -175,16 +205,22 @@ def _branch_targets(records: list[SearchTraceRecord], num_branches: int):
             )
             reply_legal_rows.append(child_reply_mask)
             reply_wdl_rows.append(torch.tensor(branch.wdl, dtype=torch.float32))
+            child.push(chess.Move.from_uci(branch.reply_move))
+            continuation_code_rows.append(_post_reply_continuation_bucket(child, branch_continuation_buckets))
         reply_targets.append(torch.stack(reply_target_rows, dim=0))
         reply_legal_masks.append(torch.stack(reply_legal_rows, dim=0))
         hazard_targets.append(torch.tensor([branch.hazard for branch in selected_branches], dtype=torch.float32))
+        continuation_targets.append(torch.tensor(continuation_code_rows, dtype=torch.long))
         wdl_targets.append(torch.stack(reply_wdl_rows, dim=0))
+    branch_continuation_targets = torch.stack(continuation_targets, dim=0)
     return (
         torch.stack(move_targets, dim=0),
         torch.stack(reply_targets, dim=0),
         torch.stack(reply_legal_masks, dim=0),
         torch.stack(hazard_targets, dim=0),
+        branch_continuation_targets,
         torch.stack(wdl_targets, dim=0),
+        _branch_diversity_targets(branch_continuation_targets),
     )
 
 
@@ -198,11 +234,14 @@ def build_search_trace_batch(
     records: list[SearchTraceRecord],
     num_recurrent_steps: int,
     num_branches: int = 2,
+    branch_continuation_buckets: int = 64,
 ) -> SearchTraceBatch:
     if not records:
         raise ValueError("build_search_trace_batch requires at least one record")
     if num_recurrent_steps < 2:
         raise ValueError("search sensitivity targets require at least two budget snapshots")
+    if branch_continuation_buckets < 1:
+        raise ValueError("build_search_trace_batch requires at least one continuation bucket")
     if any(len(record.snapshots) < num_recurrent_steps for record in records):
         raise ValueError("every search trace record must provide enough budget snapshots")
 
@@ -213,8 +252,10 @@ def build_search_trace_batch(
         branch_reply_targets,
         branch_reply_legal_masks,
         branch_hazard_targets,
+        branch_continuation_targets,
         branch_wdl_targets,
-    ) = _branch_targets(records, num_branches)
+        branch_diversity_targets,
+    ) = _branch_targets(records, num_branches, branch_continuation_buckets)
     board = encode_fens([record.fen for record in records])
     step_policy_targets = []
     for step_idx in range(num_recurrent_steps):
@@ -232,7 +273,9 @@ def build_search_trace_batch(
         branch_reply_targets=branch_reply_targets,
         branch_reply_legal_masks=branch_reply_legal_masks,
         branch_hazard_targets=branch_hazard_targets,
+        branch_continuation_targets=branch_continuation_targets,
         branch_wdl_targets=branch_wdl_targets,
+        branch_diversity_targets=branch_diversity_targets,
         branch_uncertainty_targets=_branch_uncertainty_targets(branch_wdl_targets),
         wdl_targets=torch.tensor([record.wdl for record in records], dtype=torch.float32),
         mate_distance_targets=torch.tensor([record.mate_distance for record in records], dtype=torch.float32),

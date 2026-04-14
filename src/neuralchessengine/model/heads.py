@@ -15,7 +15,9 @@ class PlannerOutputs:
     branch_move_logits: torch.Tensor
     branch_reply_logits: torch.Tensor
     branch_hazard_logits: torch.Tensor
+    branch_continuation_logits: torch.Tensor
     branch_wdl_logits: torch.Tensor
+    branch_diversity: torch.Tensor
     branch_uncertainty: torch.Tensor
     wdl_logits: torch.Tensor
     mate_distance_logits: torch.Tensor
@@ -30,13 +32,19 @@ class OutputHeads(nn.Module):
     def __init__(self, config) -> None:
         super().__init__()
         self.num_branches = config.num_branches
+        self.branch_continuation_buckets = config.branch_continuation_buckets
         self.policy_head = nn.Linear(config.d_model, config.move_vocab_size)
         self.rank_stability_head = nn.Linear(config.d_model, config.move_vocab_size)
         self.improvement_head = nn.Linear(config.d_model, config.move_vocab_size)
         self.branch_move_head = nn.Linear(config.d_model, config.num_branches * config.move_vocab_size)
         self.branch_reply_head = nn.Linear(config.d_model, config.num_branches * config.move_vocab_size)
         self.branch_hazard_head = nn.Linear(config.d_model, config.num_branches)
+        self.branch_continuation_head = nn.Linear(
+            config.d_model,
+            config.num_branches * config.branch_continuation_buckets,
+        )
         self.branch_wdl_head = nn.Linear(config.d_model, config.num_branches * 3)
+        self.branch_diversity_head = nn.Linear(config.d_model, config.num_branches)
         self.branch_uncertainty_head = nn.Linear(config.d_model, config.num_branches)
         self.wdl_head = nn.Linear(config.d_model, 3)
         self.mate_distance_head = nn.Linear(config.d_model, config.mate_distance_bins)
@@ -57,6 +65,11 @@ class OutputHeads(nn.Module):
         raw_branch_moves = self.branch_move_head(pooled).view(pooled.shape[0], self.num_branches, legal_move_mask.shape[1])
         masked_branch_moves = raw_branch_moves.masked_fill(~legal_move_mask.unsqueeze(1), float("-inf"))
         raw_branch_reply = self.branch_reply_head(pooled).view(pooled.shape[0], self.num_branches, legal_move_mask.shape[1])
+        branch_continuation = self.branch_continuation_head(pooled).view(
+            pooled.shape[0],
+            self.num_branches,
+            self.branch_continuation_buckets,
+        )
         branch_wdl = self.branch_wdl_head(pooled).view(pooled.shape[0], self.num_branches, 3)
         return PlannerOutputs(
             policy_logits=masked_policy,
@@ -65,7 +78,9 @@ class OutputHeads(nn.Module):
             branch_move_logits=masked_branch_moves,
             branch_reply_logits=raw_branch_reply,
             branch_hazard_logits=self.branch_hazard_head(pooled),
+            branch_continuation_logits=branch_continuation,
             branch_wdl_logits=branch_wdl,
+            branch_diversity=torch.sigmoid(self.branch_diversity_head(pooled)),
             branch_uncertainty=torch.nn.functional.softplus(self.branch_uncertainty_head(pooled)),
             wdl_logits=self.wdl_head(pooled),
             mate_distance_logits=self.mate_distance_head(pooled),

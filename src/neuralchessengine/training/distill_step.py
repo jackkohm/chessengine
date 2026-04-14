@@ -37,8 +37,14 @@ def run_trace_distill(
     device = require_cuda()
     records = load_search_trace_records(Path(trace_path))
     num_recurrent_steps = len(records[0].snapshots)
-    batch = build_search_trace_batch(records, num_recurrent_steps=num_recurrent_steps).to(device)
-    model = RecurrentPlanner(ModelConfig(num_recurrent_steps=num_recurrent_steps)).to(device)
+    config = ModelConfig(num_recurrent_steps=num_recurrent_steps)
+    batch = build_search_trace_batch(
+        records,
+        num_recurrent_steps=num_recurrent_steps,
+        num_branches=config.num_branches,
+        branch_continuation_buckets=config.branch_continuation_buckets,
+    ).to(device)
+    model = RecurrentPlanner(config).to(device)
     optimizer = build_optimizer(model, learning_rate=1e-3)
 
     metrics = {}

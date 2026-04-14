@@ -22,3 +22,4 @@ class ModelConfig:
     mate_distance_bins: int = 6
     conversion_bins: int = 4
     num_branches: int = 2
+    branch_continuation_buckets: int = 64

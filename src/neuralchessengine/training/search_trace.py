@@ -41,6 +41,16 @@ def branch_reply_loss(
     return torch.stack(losses).mean()
 
 
+def branch_continuation_loss(
+    branch_continuation_logits: torch.Tensor,
+    branch_continuation_targets: torch.Tensor,
+) -> torch.Tensor:
+    return F.cross_entropy(
+        branch_continuation_logits.reshape(-1, branch_continuation_logits.shape[-1]),
+        branch_continuation_targets.reshape(-1),
+    )
+
+
 def recurrent_policy_loss(step_policy_logits: torch.Tensor, step_policy_targets: torch.Tensor) -> torch.Tensor:
     if step_policy_logits.shape[0] <= 1:
         return torch.zeros((), device=step_policy_logits.device, dtype=step_policy_logits.dtype)
@@ -73,12 +83,17 @@ def search_trace_total_loss(outputs, batch):
         batch.branch_reply_legal_masks,
     )
     branch_hazard = F.mse_loss(outputs.branch_hazard_logits, batch.branch_hazard_targets)
+    branch_continuation = branch_continuation_loss(
+        outputs.branch_continuation_logits,
+        batch.branch_continuation_targets,
+    )
     branch_wdl = torch.stack(
         [
             soft_cross_entropy(outputs.branch_wdl_logits[:, branch_idx, :], batch.branch_wdl_targets[:, branch_idx, :])
             for branch_idx in range(outputs.branch_wdl_logits.shape[1])
         ]
     ).mean()
+    branch_diversity = F.mse_loss(outputs.branch_diversity, batch.branch_diversity_targets)
     branch_uncertainty = F.mse_loss(outputs.branch_uncertainty, batch.branch_uncertainty_targets)
     wdl = soft_cross_entropy(outputs.wdl_logits, batch.wdl_targets)
     mate_distance = soft_cross_entropy(outputs.mate_distance_logits, batch.mate_distance_targets)
@@ -95,7 +110,9 @@ def search_trace_total_loss(outputs, batch):
         + branch_moves
         + branch_reply
         + branch_hazard
+        + branch_continuation
         + branch_wdl
+        + branch_diversity
         + branch_uncertainty
         + wdl
         + mate_distance
@@ -114,7 +131,9 @@ def search_trace_total_loss(outputs, batch):
         "branch_move_loss": branch_moves.detach(),
         "branch_reply_loss": branch_reply.detach(),
         "branch_hazard_loss": branch_hazard.detach(),
+        "branch_continuation_loss": branch_continuation.detach(),
         "branch_wdl_loss": branch_wdl.detach(),
+        "branch_diversity_loss": branch_diversity.detach(),
         "branch_uncertainty_loss": branch_uncertainty.detach(),
         "wdl_loss": wdl.detach(),
         "mate_distance_loss": mate_distance.detach(),

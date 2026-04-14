@@ -14,7 +14,12 @@ def test_search_trace_total_loss_reports_branch_reply_and_branch_wdl_components(
         branch_move_logits=torch.tensor([[[2.0, 0.0, -1.0], [0.5, 1.5, -2.0]]], dtype=torch.float32),
         branch_reply_logits=torch.tensor([[[0.0, 2.0, -1.0], [1.0, 0.5, -2.0]]], dtype=torch.float32),
         branch_hazard_logits=torch.tensor([[0.2, -0.3]], dtype=torch.float32),
+        branch_continuation_logits=torch.tensor(
+            [[[0.4, -0.2, 0.1], [0.0, 0.3, -0.1]]],
+            dtype=torch.float32,
+        ),
         branch_wdl_logits=torch.tensor([[[0.2, -0.1, 0.0], [0.0, 0.1, -0.2]]], dtype=torch.float32),
+        branch_diversity=torch.tensor([[0.25, 0.75]], dtype=torch.float32),
         branch_uncertainty=torch.tensor([[0.4, 0.7]], dtype=torch.float32),
         wdl_logits=torch.tensor([[0.2, -0.1, 0.0]], dtype=torch.float32),
         mate_distance_logits=torch.tensor([[0.4, -0.1, 0.0, 0.2, -0.3, 0.1]], dtype=torch.float32),
@@ -35,7 +40,9 @@ def test_search_trace_total_loss_reports_branch_reply_and_branch_wdl_components(
         branch_reply_targets=torch.tensor([[[0.0, 1.0, 0.0], [1.0, 0.0, 0.0]]], dtype=torch.float32),
         branch_reply_legal_masks=torch.tensor([[[True, True, False], [True, True, False]]]),
         branch_hazard_targets=torch.tensor([[0.1, 0.6]], dtype=torch.float32),
+        branch_continuation_targets=torch.tensor([[0, 1]], dtype=torch.long),
         branch_wdl_targets=torch.tensor([[[0.7, 0.2, 0.1], [0.2, 0.5, 0.3]]], dtype=torch.float32),
+        branch_diversity_targets=torch.tensor([[1.0, 0.0]], dtype=torch.float32),
         branch_uncertainty_targets=torch.tensor([[0.90, 0.93]], dtype=torch.float32),
         wdl_targets=torch.tensor([[0.7, 0.2, 0.1]], dtype=torch.float32),
         mate_distance_targets=torch.tensor([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]], dtype=torch.float32),
@@ -49,5 +56,7 @@ def test_search_trace_total_loss_reports_branch_reply_and_branch_wdl_components(
     _, metrics = search_trace_total_loss(outputs, batch)
 
     assert "branch_reply_loss" in metrics
+    assert "branch_continuation_loss" in metrics
     assert "branch_wdl_loss" in metrics
+    assert "branch_diversity_loss" in metrics
     assert "branch_uncertainty_loss" in metrics

@@ -16,7 +16,9 @@ class RecurrentOutputs:
     branch_move_logits: torch.Tensor
     branch_reply_logits: torch.Tensor
     branch_hazard_logits: torch.Tensor
+    branch_continuation_logits: torch.Tensor
     branch_wdl_logits: torch.Tensor
+    branch_diversity: torch.Tensor
     branch_uncertainty: torch.Tensor
     wdl_logits: torch.Tensor
     mate_distance_logits: torch.Tensor
@@ -67,7 +69,9 @@ class RecurrentPlanner(nn.Module):
             branch_move_logits=last.branch_move_logits,
             branch_reply_logits=last.branch_reply_logits,
             branch_hazard_logits=last.branch_hazard_logits,
+            branch_continuation_logits=last.branch_continuation_logits,
             branch_wdl_logits=last.branch_wdl_logits,
+            branch_diversity=last.branch_diversity,
             branch_uncertainty=last.branch_uncertainty,
             wdl_logits=last.wdl_logits,
             mate_distance_logits=last.mate_distance_logits,

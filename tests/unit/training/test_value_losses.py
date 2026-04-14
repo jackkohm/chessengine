@@ -43,10 +43,15 @@ def test_total_loss_and_search_trace_loss_report_extended_value_components() -> 
                 dtype=torch.float32,
             ),
             branch_hazard_logits=torch.tensor([[0.2, -0.3]], dtype=torch.float32),
+            branch_continuation_logits=torch.tensor(
+                [[[0.4, -0.2, 0.1], [0.0, 0.3, -0.1]]],
+                dtype=torch.float32,
+            ),
             branch_wdl_logits=torch.tensor(
                 [[[0.2, -0.1, 0.0], [0.0, 0.1, -0.2]]],
                 dtype=torch.float32,
             ),
+            branch_diversity=torch.tensor([[0.25, 0.75]], dtype=torch.float32),
             branch_uncertainty=torch.tensor([[0.4, 0.7]], dtype=torch.float32),
             step_policy_logits=torch.tensor(
                 [[[1.0, 0.0, float("-inf")]], [[2.0, 0.0, float("-inf")]]],
@@ -69,10 +74,12 @@ def test_total_loss_and_search_trace_loss_report_extended_value_components() -> 
             ),
             branch_reply_legal_masks=torch.tensor([[[True, True, False], [True, True, False]]]),
             branch_hazard_targets=torch.tensor([[0.1, 0.6]], dtype=torch.float32),
+            branch_continuation_targets=torch.tensor([[0, 1]], dtype=torch.long),
             branch_wdl_targets=torch.tensor(
                 [[[0.7, 0.2, 0.1], [0.2, 0.5, 0.3]]],
                 dtype=torch.float32,
             ),
+            branch_diversity_targets=torch.tensor([[1.0, 0.0]], dtype=torch.float32),
             branch_uncertainty_targets=torch.tensor([[0.90, 0.93]], dtype=torch.float32),
             step_policy_targets=torch.tensor(
                 [[[1.0, 0.0, 0.0]], [[1.0, 0.0, 0.0]]],
@@ -84,7 +91,9 @@ def test_total_loss_and_search_trace_loss_report_extended_value_components() -> 
     assert "mate_distance_loss" in train_metrics
     assert "conversion_loss" in train_metrics
     assert "branch_reply_loss" in trace_metrics
+    assert "branch_continuation_loss" in trace_metrics
     assert "branch_wdl_loss" in trace_metrics
+    assert "branch_diversity_loss" in trace_metrics
     assert "branch_uncertainty_loss" in trace_metrics
     assert "mate_distance_loss" in trace_metrics
     assert "conversion_loss" in trace_metrics
