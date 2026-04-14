@@ -71,7 +71,18 @@ def dumps_search_trace_line(record: SearchTraceRecord) -> str:
     return json.dumps(search_trace_record_to_dict(record), ensure_ascii=False)
 
 
+def _tuple_floats(payload: dict, key: str, length: int, default: tuple[float, ...]) -> tuple[float, ...]:
+    raw = payload.get(key)
+    if raw is None:
+        return default
+    out = tuple(float(x) for x in raw)
+    if len(out) != length:
+        raise ValueError(f"{key} must have length {length}, got {len(out)}")
+    return out
+
+
 def load_search_trace_records(path: Path) -> list[SearchTraceRecord]:
+    """Load JSONL records; missing optional label keys default to zero vectors (legacy traces)."""
     records: list[SearchTraceRecord] = []
     with path.open("r", encoding="utf-8") as handle:
         for line in handle:
@@ -91,16 +102,16 @@ def load_search_trace_records(path: Path) -> list[SearchTraceRecord]:
                         SearchBranch(
                             move=branch["move"],
                             reply_move=branch["reply_move"],
-                            wdl=tuple(branch["wdl"]),
-                            hazard=float(branch["hazard"]),
+                            wdl=_tuple_floats(branch, "wdl", 3, (0.0, 0.0, 0.0)),
+                            hazard=float(branch["hazard"]) if "hazard" in branch else 0.0,
                         )
                         for branch in payload["branches"]
                     ),
-                    wdl=tuple(payload["wdl"]),
-                    mate_distance=tuple(payload["mate_distance"]),
-                    conversion=tuple(payload["conversion"]),
-                    move_quality=tuple(payload["move_quality"]),
-                    collapse=tuple(payload["collapse"]),
+                    wdl=_tuple_floats(payload, "wdl", 3, (0.0, 0.0, 0.0)),
+                    mate_distance=_tuple_floats(payload, "mate_distance", 6, (0.0,) * 6),
+                    conversion=_tuple_floats(payload, "conversion", 4, (0.0,) * 4),
+                    move_quality=_tuple_floats(payload, "move_quality", 8, (0.0,) * 8),
+                    collapse=_tuple_floats(payload, "collapse", 4, (0.0,) * 4),
                 )
             )
     return records

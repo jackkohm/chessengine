@@ -52,7 +52,8 @@ def test_snapshot_from_analyse_lines_preserves_multipv_order_and_pvs() -> None:
 def test_capture_snapshots_uci_multi_budget(mock_engine_responses) -> None:
     engine = FakeUciEngine(mock_engine_responses)
     board = chess.Board()
-    snaps = capture_snapshots_uci(board, [1, 2], engine, multipv=2, limit_mode="depth")
+    cap = capture_snapshots_uci(board, [1, 2], engine, multipv=2, limit_mode="depth")
+    snaps = cap.snapshots
     assert len(snaps) == 2
     assert snaps[0].budget == 1
     assert snaps[1].budget == 2

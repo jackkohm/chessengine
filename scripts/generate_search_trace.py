@@ -1,4 +1,4 @@
-"""Generate SearchTraceRecord JSONL from UCI engine analysis (torch-free)."""
+"""Generate SearchTraceRecord JSONL from UCI engine analysis (torch-free, enriched labels)."""
 
 from __future__ import annotations
 
@@ -21,7 +21,10 @@ from neuralchessengine.data.uci_search_trace import (  # noqa: E402
 
 def main(argv: list[str] | None = None) -> int:
     parser = ArgumentParser(
-        description="Run a UCI engine at multiple budgets and write search-trace JSONL."
+        description=(
+            "Run a UCI engine at multiple budgets and write search-trace JSONL "
+            "with engine-derived WDL/mate signals and bounded heuristics for the remaining heads."
+        )
     )
     parser.add_argument("--engine", type=Path, required=True, help="Path to a UCI engine binary")
     parser.add_argument(
@@ -49,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
         "--branches",
         type=int,
         default=2,
-        help="Number of placeholder branch targets (default: 2, matches training defaults)",
+        help="Number of branch targets (default: 2, matches training defaults); labels from follow-up analysis",
     )
     args = parser.parse_args(argv)
 
