@@ -7,6 +7,9 @@ from neuralchessengine.data.search_trace import load_search_trace_records
 from neuralchessengine.data.search_trace_batch import build_search_trace_batch
 from neuralchessengine.model.recurrent import RecurrentPlanner
 from neuralchessengine.runtime.device import require_cuda
+from neuralchessengine.training.recurrent_planner_checkpoint import (
+    save_recurrent_planner_checkpoint_if_requested,
+)
 from neuralchessengine.training.search_trace import search_trace_total_loss
 from neuralchessengine.training.train_step import build_optimizer
 
@@ -33,6 +36,8 @@ def distill_step(model, optimizer, batch, device: torch.device):
 def run_trace_distill(
     trace_path: str = "tests/fixtures/search_traces/sample_trace.jsonl",
     num_steps: int = 1,
+    *,
+    planner_checkpoint_path: str | Path | None = None,
 ):
     device = require_cuda()
     records = load_search_trace_records(Path(trace_path))
@@ -50,4 +55,10 @@ def run_trace_distill(
     metrics = {}
     for _ in range(num_steps):
         metrics = distill_step(model, optimizer, batch, device=device)
+
+    save_recurrent_planner_checkpoint_if_requested(
+        model,
+        model_config=config,
+        planner_checkpoint_path=planner_checkpoint_path,
+    )
     return metrics

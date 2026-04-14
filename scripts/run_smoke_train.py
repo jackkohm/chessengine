@@ -1,3 +1,6 @@
+from argparse import ArgumentParser
+from pathlib import Path
+
 from _bootstrap import bootstrap_local_src
 
 bootstrap_local_src()
@@ -6,7 +9,15 @@ from neuralchessengine.training.supervised import run_smoke_train
 
 
 def main() -> None:
-    print(run_smoke_train())
+    parser = ArgumentParser(description="Synthetic supervised smoke training.")
+    parser.add_argument(
+        "--planner-checkpoint",
+        type=Path,
+        default=None,
+        help="If set, save a deployable recurrent planner checkpoint (.pt) after the run.",
+    )
+    args = parser.parse_args()
+    print(run_smoke_train(planner_checkpoint_path=args.planner_checkpoint))
 
 
 if __name__ == "__main__":
