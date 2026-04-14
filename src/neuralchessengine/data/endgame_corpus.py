@@ -98,6 +98,26 @@ class _EndgameValidationError(Exception):
         self.reason = reason
 
 
+def tablebase_join_key(fen: str) -> str:
+    """Stable join key for matching root positions: first four FEN fields (board, side, castling, EP).
+
+    Ignores half-move and fullmove counters so traces and corpus rows can align when only those differ.
+    """
+    board = chess.Board(fen)
+    return " ".join(board.fen().split()[:4])
+
+
+def build_endgame_tablebase_join_index(path: Path) -> dict[str, EndgameCorpusRecord]:
+    """Map `tablebase_join_key(fen)` to corpus rows; first accepted row wins on duplicate keys."""
+    result = load_endgame_corpus(path)
+    index: dict[str, EndgameCorpusRecord] = {}
+    for rec in result.positions:
+        key = tablebase_join_key(rec.start_fen)
+        if key not in index:
+            index[key] = rec
+    return index
+
+
 def load_endgame_corpus(path: Path) -> EndgameCorpusLoadResult:
     positions: list[EndgameCorpusRecord] = []
     rejected: list[RejectedEndgameRecord] = []

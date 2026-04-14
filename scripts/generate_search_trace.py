@@ -12,6 +12,9 @@ from _bootstrap import bootstrap_local_src
 
 bootstrap_local_src()
 
+from neuralchessengine.data.search_trace import (  # noqa: E402
+    enrich_search_trace_records_with_tablebase_labels,
+)
 from neuralchessengine.data.uci_search_trace import (  # noqa: E402
     generate_trace_records_for_positions,
     load_root_positions,
@@ -54,6 +57,15 @@ def main(argv: list[str] | None = None) -> int:
         default=2,
         help="Number of branch targets (default: 2, matches training defaults); labels from follow-up analysis",
     )
+    parser.add_argument(
+        "--tb-corpus",
+        type=Path,
+        default=None,
+        help=(
+            "Optional endgame CSV (FEN,WDL,DTM,DTZ,...) matching load_endgame_corpus; "
+            "attach tb_wdl/tb_dtm/tb_dtz by position join (no Syzygy binary)"
+        ),
+    )
     args = parser.parse_args(argv)
 
     budgets = [int(part.strip()) for part in args.budgets.split(",") if part.strip()]
@@ -79,6 +91,11 @@ def main(argv: list[str] | None = None) -> int:
             limit_mode=args.budget_mode,
             num_branches=args.branches,
         )
+        if args.tb_corpus is not None:
+            records = enrich_search_trace_records_with_tablebase_labels(
+                records,
+                corpus_path=args.tb_corpus,
+            )
         write_search_trace_jsonl(args.output, records)
     finally:
         engine.quit()

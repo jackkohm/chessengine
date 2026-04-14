@@ -7,7 +7,12 @@ import chess
 import chess.engine
 import pytest
 
-from neuralchessengine.data.search_trace import load_search_trace_records
+from neuralchessengine.data.search_trace import (
+    SearchBranch,
+    SearchSnapshot,
+    SearchTraceRecord,
+    load_search_trace_records,
+)
 from neuralchessengine.data.uci_search_trace import FakeUciEngineForTests
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -23,6 +28,80 @@ def test_generate_search_trace_script_help_exits_zero() -> None:
     )
     assert completed.returncode == 0, completed.stderr
     assert "UCI" in completed.stdout or "budget" in completed.stdout.lower()
+
+
+def test_generate_search_trace_script_help_documents_tb_corpus() -> None:
+    completed = subprocess.run(
+        [sys.executable, "scripts/generate_search_trace.py", "--help"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert "--tb-corpus" in completed.stdout
+
+
+def test_generate_search_trace_main_applies_tb_corpus_enrichment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exercise `--tb-corpus` in `main()` without running UCI analysis."""
+    scripts_dir = str(ROOT / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    spec = importlib.util.spec_from_file_location("_generate_search_trace", ROOT / "scripts/generate_search_trace.py")
+    mod = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(mod)
+
+    corpus = ROOT / "tests/fixtures/endgames/tablebase_sample.csv"
+    fen = "4k3/8/8/8/8/8/4K3/7R w - - 99 1"
+    stub = SearchTraceRecord(
+        fen=fen,
+        snapshots=(SearchSnapshot(budget=1, ranked_moves=("h1h8",)),),
+        branches=(
+            SearchBranch(move="h1h8", reply_move="e8e7", wdl=(1 / 3, 1 / 3, 1 / 3), hazard=0.0),
+            SearchBranch(move="h1a1", reply_move="e8e7", wdl=(1 / 3, 1 / 3, 1 / 3), hazard=0.0),
+        ),
+        wdl=(0.0, 0.0, 0.0),
+        mate_distance=(0.0,) * 6,
+        conversion=(0.0,) * 4,
+        move_quality=(0.0,) * 8,
+        collapse=(0.0,) * 4,
+    )
+
+    monkeypatch.setattr(mod, "generate_trace_records_for_positions", lambda *_a, **_k: [stub])
+
+    class _DummyEngine:
+        def quit(self) -> None:
+            return None
+
+    def _fake_popen(cls: type, _command: str, *, debug: bool = False) -> _DummyEngine:
+        return _DummyEngine()
+
+    monkeypatch.setattr(chess.engine.SimpleEngine, "popen_uci", classmethod(_fake_popen))
+
+    inp = tmp_path / "positions.fen"
+    inp.write_text(fen + "\n", encoding="utf-8")
+    out = tmp_path / "trace.jsonl"
+    argv = [
+        "--engine",
+        "/nonexistent/fake-engine",
+        "--budgets",
+        "1",
+        "--input",
+        str(inp),
+        "--output",
+        str(out),
+        "--tb-corpus",
+        str(corpus),
+    ]
+    assert mod.main(argv) == 0
+    loaded = load_search_trace_records(out)
+    assert len(loaded) == 1
+    assert loaded[0].tb_wdl == "win"
+    assert loaded[0].tb_dtm == 1
+    assert loaded[0].tb_dtz == 1
 
 
 def _uci_moves(*parts: str) -> list[chess.Move]:
