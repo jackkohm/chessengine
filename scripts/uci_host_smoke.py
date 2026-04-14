@@ -1,4 +1,9 @@
-"""Minimal stdin/stdout UCI host (first legal move) for manual smoke checks."""
+"""Minimal stdin/stdout UCI host (first legal move) for manual smoke checks.
+
+``go`` movetime/depth and related limits are parsed into :class:`~neuralchessengine.engine.uci.ComputeLimits`.
+Selectors that accept ``(board, limits)`` can read those budgets; a plain ``(board) -> uci`` selector
+(like ``first_legal`` here) remains valid.
+"""
 
 from _bootstrap import bootstrap_local_src
 

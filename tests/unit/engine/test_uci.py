@@ -9,7 +9,12 @@ from typing import Callable
 import chess
 import pytest
 
-from neuralchessengine.engine.uci import UCIServer, run_uci_session
+from neuralchessengine.engine.uci import (
+    ComputeLimits,
+    UCIServer,
+    parse_go_compute_limits,
+    run_uci_session,
+)
 
 
 def _lines(s: str) -> list[str]:
@@ -82,24 +87,31 @@ def test_position_startpos_with_move_sequence() -> None:
     assert "bestmove g1f3" in out
 
 
-def test_go_movetime_waits_at_least_requested_ms(monkeypatch: pytest.MonkeyPatch) -> None:
-    sleeps: list[float] = []
+def test_parse_go_compute_limits_movetime_depth_and_clocks() -> None:
+    lim = parse_go_compute_limits("go movetime 40 depth 12 wtime 1000 btime 900 winc 3 binc 7")
+    assert lim.movetime_ms == 40
+    assert lim.depth == 12
+    assert lim.wtime_ms == 1000
+    assert lim.btime_ms == 900
+    assert lim.winc_ms == 3
+    assert lim.binc_ms == 7
+    assert lim.infinite is False
 
-    def fake_sleep(seconds: float) -> None:
-        sleeps.append(seconds)
 
-    monkeypatch.setattr(time, "sleep", fake_sleep)
+def test_parse_go_compute_limits_bare_go() -> None:
+    lim = parse_go_compute_limits("go")
+    assert lim == ComputeLimits()
 
-    out = _session(
-        "position startpos\ngo movetime 40\nquit\n",
-        select_move=lambda b: chess.Move.from_uci("e2e4").uci(),
-    )
-    assert "bestmove e2e4" in out
-    assert sleeps == [0.04]
+
+def test_parse_go_compute_limits_invalid_movetime_depth() -> None:
+    assert parse_go_compute_limits("go movetime nope").movetime_ms == 0
+    assert parse_go_compute_limits("go movetime -5").movetime_ms == 0
+    lim = parse_go_compute_limits("go depth nope")
+    assert lim.depth is None
 
 
 @pytest.mark.parametrize("command", ["go movetime nope", "go movetime -40"])
-def test_go_movetime_invalid_values_fall_back_to_immediate(
+def test_go_movetime_invalid_values_still_bestmove(
     command: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -116,6 +128,51 @@ def test_go_movetime_invalid_values_fall_back_to_immediate(
     )
     assert "bestmove e2e4" in out
     assert sleeps == []
+
+
+def test_go_movetime_passed_to_bounded_selector_no_sleep(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sleeps: list[float] = []
+    monkeypatch.setattr(time, "sleep", lambda s: sleeps.append(s))
+    seen: list[ComputeLimits] = []
+
+    def pick(board: chess.Board, limits: ComputeLimits) -> str:
+        seen.append(limits)
+        return chess.Move.from_uci("e2e4").uci()
+
+    out = _session(
+        "position startpos\ngo movetime 40\nquit\n",
+        select_move=pick,
+    )
+    assert "bestmove e2e4" in out
+    assert sleeps == []
+    assert seen == [ComputeLimits(movetime_ms=40)]
+
+
+def test_go_depth_passed_to_bounded_selector() -> None:
+    seen: list[ComputeLimits] = []
+
+    def pick(board: chess.Board, limits: ComputeLimits) -> str:
+        seen.append(limits)
+        return chess.Move.from_uci("e2e4").uci()
+
+    out = _session("position startpos\ngo depth 6\nquit\n", select_move=pick)
+    assert "bestmove e2e4" in out
+    assert seen == [ComputeLimits(depth=6)]
+
+
+def test_one_arg_selector_backward_compatible_with_go_limits() -> None:
+    """Legacy ``(board) -> uci`` selectors must keep working; they never see limits."""
+
+    def pick(board: chess.Board) -> str:
+        return chess.Move.from_uci("e2e4").uci()
+
+    out = _session(
+        "position startpos\ngo movetime 99 depth 3\nquit\n",
+        select_move=pick,
+    )
+    assert "bestmove e2e4" in out
 
 
 def test_illegal_selector_move_raises() -> None:

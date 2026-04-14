@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import time
+import inspect
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TextIO
@@ -10,6 +10,7 @@ from typing import TextIO
 import chess
 
 MoveSelector = Callable[[chess.Board], str]
+BoundedMoveSelector = Callable[[chess.Board, "ComputeLimits"], str]
 
 
 def _write_line(stdout: TextIO, line: str) -> None:
@@ -17,25 +18,130 @@ def _write_line(stdout: TextIO, line: str) -> None:
     stdout.flush()
 
 
-def _parse_go_movetime_ms(line: str) -> int:
-    """Return movetime in milliseconds from a ``go ...`` command (0 if absent).
+@dataclass(frozen=True, slots=True)
+class ComputeLimits:
+    """Structured compute budget from a UCI ``go`` command (partial / bounded surface)."""
 
-    Invalid or negative values are treated as zero so malformed GUI input cannot
-    crash this bounded host loop.
+    movetime_ms: int = 0
+    depth: int | None = None
+    wtime_ms: int | None = None
+    btime_ms: int | None = None
+    winc_ms: int | None = None
+    binc_ms: int | None = None
+    infinite: bool = False
+
+
+def _safe_nonneg_ms(token: str) -> int:
+    try:
+        return max(int(token), 0)
+    except ValueError:
+        return 0
+
+
+def _safe_optional_clock_ms(token: str) -> int | None:
+    try:
+        return max(int(token), 0)
+    except ValueError:
+        return None
+
+
+def _safe_depth(token: str) -> int | None:
+    try:
+        d = int(token)
+    except ValueError:
+        return None
+    if d <= 0:
+        return None
+    return d
+
+
+def parse_go_compute_limits(line: str) -> ComputeLimits:
+    """Parse bounded fields from a UCI ``go ...`` line.
+
+    Unknown tokens are skipped. Malformed numeric pairs fall back to safe defaults
+    so hostile GUI input cannot crash this host loop.
     """
     parts = line.split()
-    ms = 0
+    if not parts or parts[0] != "go":
+        return ComputeLimits()
+
+    movetime_ms = 0
+    depth: int | None = None
+    wtime_ms: int | None = None
+    btime_ms: int | None = None
+    winc_ms: int | None = None
+    binc_ms: int | None = None
+    infinite = False
+
     i = 1
     while i < len(parts):
-        if parts[i] == "movetime" and i + 1 < len(parts):
-            try:
-                ms = max(int(parts[i + 1]), 0)
-            except ValueError:
-                ms = 0
-            i += 2
-        else:
+        tok = parts[i]
+        if tok == "infinite":
+            infinite = True
             i += 1
-    return ms
+            continue
+        if tok == "ponder":
+            i += 1
+            continue
+        if tok == "movetime" and i + 1 < len(parts):
+            movetime_ms = _safe_nonneg_ms(parts[i + 1])
+            i += 2
+            continue
+        if tok == "depth" and i + 1 < len(parts):
+            depth = _safe_depth(parts[i + 1])
+            i += 2
+            continue
+        if tok == "wtime" and i + 1 < len(parts):
+            wtime_ms = _safe_optional_clock_ms(parts[i + 1])
+            i += 2
+            continue
+        if tok == "btime" and i + 1 < len(parts):
+            btime_ms = _safe_optional_clock_ms(parts[i + 1])
+            i += 2
+            continue
+        if tok == "winc" and i + 1 < len(parts):
+            winc_ms = _safe_optional_clock_ms(parts[i + 1])
+            i += 2
+            continue
+        if tok == "binc" and i + 1 < len(parts):
+            binc_ms = _safe_optional_clock_ms(parts[i + 1])
+            i += 2
+            continue
+        i += 1
+
+    return ComputeLimits(
+        movetime_ms=movetime_ms,
+        depth=depth,
+        wtime_ms=wtime_ms,
+        btime_ms=btime_ms,
+        winc_ms=winc_ms,
+        binc_ms=binc_ms,
+        infinite=infinite,
+    )
+
+
+def _selector_accepts_limits(select_move: Callable[..., str]) -> bool:
+    try:
+        sig = inspect.signature(select_move)
+    except (TypeError, ValueError):
+        return False
+    positional = [
+        p
+        for p in sig.parameters.values()
+        if p.kind
+        in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    ]
+    return len(positional) >= 2
+
+
+def _invoke_select_move(
+    select_move: MoveSelector | BoundedMoveSelector,
+    board: chess.Board,
+    limits: ComputeLimits,
+) -> str:
+    if _selector_accepts_limits(select_move):
+        return select_move(board, limits)
+    return select_move(board)
 
 
 def _apply_position(line: str, board: chess.Board) -> None:
@@ -69,7 +175,7 @@ def _apply_position(line: str, board: chess.Board) -> None:
 class UCIServer:
     """Minimal UCI command handler backed by :attr:`select_move`."""
 
-    select_move: MoveSelector
+    select_move: MoveSelector | BoundedMoveSelector
     engine_name: str = "NeuralChessEngine"
     engine_author: str = "neuralchessengine"
 
@@ -92,10 +198,8 @@ class UCIServer:
             elif line.startswith("position "):
                 _apply_position(line, board)
             elif line.startswith("go"):
-                movetime_ms = _parse_go_movetime_ms(line)
-                if movetime_ms > 0:
-                    time.sleep(movetime_ms / 1000.0)
-                uci = self.select_move(board)
+                limits = parse_go_compute_limits(line)
+                uci = _invoke_select_move(self.select_move, board, limits)
                 try:
                     move = chess.Move.from_uci(uci)
                 except ValueError as exc:
@@ -111,7 +215,7 @@ class UCIServer:
 def run_uci_session(
     stdin: TextIO,
     stdout: TextIO,
-    select_move: MoveSelector,
+    select_move: MoveSelector | BoundedMoveSelector,
     *,
     engine_name: str = "NeuralChessEngine",
     engine_author: str = "neuralchessengine",
