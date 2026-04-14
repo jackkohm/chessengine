@@ -21,6 +21,7 @@ from neuralchessengine.training.selfplay_joint import (
     BoundedSelfPlayJointConfig,
     SelfPlayJointMixSpec,
     compose_mixed_selfplay_joint_batch,
+    run_selfplay_joint_train_round_detailed,
     run_selfplay_joint_train_round,
 )
 from neuralchessengine.training.train_step import build_optimizer
@@ -125,7 +126,7 @@ def test_compose_mixed_batch_corpus_and_fresh_slot_sources() -> None:
     assert batch.pretrain.board.square_tokens.shape[0] >= 1
 
 
-def test_run_selfplay_joint_train_round_mixed_returns_metrics_and_meta() -> None:
+def test_run_selfplay_joint_train_round_mixed_preserves_metrics_dict_api() -> None:
     pgn = Path("tests/fixtures/pgn/human_games.pgn")
     loaded = load_game_corpus(pgn)
     buf = RecentGamesBuffer(capacity=8)
@@ -147,7 +148,45 @@ def test_run_selfplay_joint_train_round_mixed_returns_metrics_and_meta() -> None
         mix=mix,
         corpus_records=tuple(loaded.games),
     )
-    result = run_selfplay_joint_train_round(
+    metrics = run_selfplay_joint_train_round(
+        model,
+        optimizer,
+        buf,
+        white,
+        black,
+        joint_weights=JointPretrainWeights(),
+        device=torch.device("cpu"),
+        model_config=cfg,
+        train_config=train_cfg,
+    )
+    assert isinstance(metrics, dict)
+    assert math.isfinite(metrics["loss"])
+    assert len(buf) == 1
+
+
+def test_run_selfplay_joint_train_round_detailed_exposes_mix_metadata() -> None:
+    pgn = Path("tests/fixtures/pgn/human_games.pgn")
+    loaded = load_game_corpus(pgn)
+    buf = RecentGamesBuffer(capacity=8)
+    white = ScriptedMoveSelector(["e2e4", "g1f3"])
+    black = ScriptedMoveSelector(["e7e5", "b8c6"])
+    cfg = ModelConfig()
+    model = RepresentationPretrainer(cfg)
+    optimizer = build_optimizer(model, learning_rate=1e-3)
+    mix = SelfPlayJointMixSpec(fresh_slots=1, replay_slots=1, corpus_slots=1)
+    train_cfg = BoundedSelfPlayJointConfig(
+        new_games_per_round=1,
+        batch_size=3,
+        mask_probability=0.0,
+        sampling_seed=0,
+        joint_batch_seed=5,
+        replay_sampling_seed=7,
+        corpus_sampling_seed=9,
+        self_play_config=SelfPlayConfig(start_fen=chess.STARTING_FEN, max_plies=4),
+        mix=mix,
+        corpus_records=tuple(loaded.games),
+    )
+    result = run_selfplay_joint_train_round_detailed(
         model,
         optimizer,
         buf,

@@ -23,7 +23,7 @@ from neuralchessengine.selfplay import RecentGamesBuffer, SelfPlayConfig
 from neuralchessengine.training.selfplay_joint import (
     BoundedSelfPlayJointConfig,
     SelfPlayJointMixSpec,
-    run_selfplay_joint_train_round,
+    run_selfplay_joint_train_round_detailed,
 )
 from neuralchessengine.training.train_step import build_optimizer
 
@@ -69,7 +69,7 @@ def main() -> None:
         mix=SelfPlayJointMixSpec(fresh_slots=fresh, replay_slots=replay, corpus_slots=corpus),
         corpus_records=tuple(loaded.games),
     )
-    result = run_selfplay_joint_train_round(
+    result = run_selfplay_joint_train_round_detailed(
         model,
         optimizer,
         buf,

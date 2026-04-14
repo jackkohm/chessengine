@@ -23,6 +23,7 @@ import torch
 from neuralchessengine.board.history import GameHistory
 from neuralchessengine.config import ModelConfig
 from neuralchessengine.data.game_corpus import GameCorpusRecord
+from neuralchessengine.data.joint_corpus import sample_histories_with_source_weights
 from neuralchessengine.pretrain.joint import JointPretrainBatch, JointPretrainWeights, build_joint_pretrain_batch
 from neuralchessengine.selfplay.arena import MoveSelector, SelfPlayConfig, play_selfplay_game
 from neuralchessengine.selfplay.buffer import RecentGamesBuffer
@@ -117,20 +118,6 @@ def sample_game_histories_from_buffer(
     return [rng.choice(outcomes).history for _ in range(batch_size)]
 
 
-def _sample_corpus_histories(
-    records: Sequence[GameCorpusRecord],
-    n: int,
-    rng: random.Random,
-) -> list[GameHistory]:
-    if n < 1:
-        return []
-    pool = tuple(records)
-    if not pool:
-        raise ValueError("cannot sample from empty corpus")
-    indices = rng.choices(range(len(pool)), k=n)
-    return [pool[i].history for i in indices]
-
-
 def compose_mixed_selfplay_joint_batch(
     *,
     buffer: RecentGamesBuffer,
@@ -168,7 +155,7 @@ def compose_mixed_selfplay_joint_batch(
 
     corpus_rng = random.Random(corpus_sampling_seed)
     corpus_histories = (
-        _sample_corpus_histories(corpus_records or (), mix.corpus_slots, corpus_rng)
+        sample_histories_with_source_weights(corpus_records or (), {}, mix.corpus_slots, corpus_rng)
         if mix.corpus_slots > 0
         else []
     )
@@ -202,7 +189,7 @@ def compose_mixed_selfplay_joint_batch(
     return batch, meta
 
 
-def run_selfplay_joint_train_round(
+def run_selfplay_joint_train_round_detailed(
     model,
     optimizer,
     buffer: RecentGamesBuffer,
@@ -214,7 +201,7 @@ def run_selfplay_joint_train_round(
     model_config: ModelConfig,
     train_config: BoundedSelfPlayJointConfig,
 ) -> SelfPlayJointTrainRoundResult:
-    """Play new games into ``buffer``, then one joint pretrain step on sampled or mixed histories."""
+    """Play new games into ``buffer``, then return metrics plus optional mixed-batch metadata."""
     sp_cfg = train_config.self_play_config or SelfPlayConfig()
 
     if train_config.mix is not None:
@@ -257,3 +244,33 @@ def run_selfplay_joint_train_round(
     )
     metrics = joint_pretrain_step(model, optimizer, batch, device=device, weights=joint_weights)
     return SelfPlayJointTrainRoundResult(metrics=metrics, mix_meta=None)
+
+
+def run_selfplay_joint_train_round(
+    model,
+    optimizer,
+    buffer: RecentGamesBuffer,
+    white: MoveSelector,
+    black: MoveSelector,
+    *,
+    joint_weights: JointPretrainWeights | None,
+    device: torch.device,
+    model_config: ModelConfig,
+    train_config: BoundedSelfPlayJointConfig,
+) -> dict[str, float]:
+    """Play new games into ``buffer``, then return the legacy metrics dict.
+
+    Use :func:`run_selfplay_joint_train_round_detailed` when callers need the
+    additive :class:`MixedSelfPlayBatchMeta` for mixed self-play/replay/corpus rounds.
+    """
+    return run_selfplay_joint_train_round_detailed(
+        model,
+        optimizer,
+        buffer,
+        white,
+        black,
+        joint_weights=joint_weights,
+        device=device,
+        model_config=model_config,
+        train_config=train_config,
+    ).metrics

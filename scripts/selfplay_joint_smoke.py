@@ -45,7 +45,7 @@ def main() -> None:
         joint_batch_seed=13,
         self_play_config=SelfPlayConfig(max_plies=args.max_plies),
     )
-    result = run_selfplay_joint_train_round(
+    metrics = run_selfplay_joint_train_round(
         model,
         optimizer,
         buf,
@@ -58,8 +58,7 @@ def main() -> None:
     )
     out = {
         "buffered_games": len(buf),
-        "metrics": result.metrics,
-        "mix_meta": None if result.mix_meta is None else result.mix_meta.__dict__,
+        "metrics": metrics,
     }
     print(json.dumps(out, indent=2))
 
