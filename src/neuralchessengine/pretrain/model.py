@@ -1,0 +1,35 @@
+from dataclasses import dataclass
+
+import torch
+from torch import nn
+
+from neuralchessengine.model.embeddings import SquareTokenEmbedder
+from neuralchessengine.model.transformer import TransformerTrunk
+
+
+@dataclass(frozen=True)
+class PretrainOutputs:
+    masked_square_logits: torch.Tensor
+    legal_move_logits: torch.Tensor
+    attack_map_logits: torch.Tensor
+
+
+class RepresentationPretrainer(nn.Module):
+    def __init__(self, config) -> None:
+        super().__init__()
+        self.embedder = SquareTokenEmbedder(config)
+        self.trunk = TransformerTrunk(config)
+        self.masked_square_head = nn.Linear(config.d_model, 13)
+        self.legal_move_head = nn.Linear(config.d_model, config.move_vocab_size)
+        self.attack_map_head = nn.Linear(config.d_model, 2)
+
+    def forward(self, board) -> PretrainOutputs:
+        tokens = self.embedder(board)
+        encoded = self.trunk(tokens)
+        square_tokens = encoded[:, 1:]
+        pooled = encoded[:, 0]
+        return PretrainOutputs(
+            masked_square_logits=self.masked_square_head(square_tokens),
+            legal_move_logits=self.legal_move_head(pooled),
+            attack_map_logits=self.attack_map_head(square_tokens),
+        )

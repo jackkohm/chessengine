@@ -5,7 +5,7 @@ from torch import nn
 class SquareTokenEmbedder(nn.Module):
     def __init__(self, config) -> None:
         super().__init__()
-        self.square_embed = nn.Embedding(13, config.d_model)
+        self.square_embed = nn.Embedding(14, config.d_model)
         self.global_proj = nn.Linear(config.global_feature_dim, config.d_model)
         self.position_embed = nn.Embedding(config.seq_len, config.d_model)
 

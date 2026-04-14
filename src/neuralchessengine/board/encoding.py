@@ -21,6 +21,8 @@ PIECE_TO_TOKEN = {
     "k": 12,
 }
 
+MASK_TOKEN = 13
+
 
 def _encode_square_tokens(board: chess.Board) -> np.ndarray:
     tokens = [
