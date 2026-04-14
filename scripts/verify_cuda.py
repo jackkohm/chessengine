@@ -1,3 +1,7 @@
+from _bootstrap import bootstrap_local_src
+
+bootstrap_local_src()
+
 from neuralchessengine.runtime.device import require_cuda
 import torch
 
