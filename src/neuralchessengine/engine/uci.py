@@ -120,18 +120,25 @@ def parse_go_compute_limits(line: str) -> ComputeLimits:
     )
 
 
-def _selector_accepts_limits(select_move: Callable[..., str]) -> bool:
+def _selector_limits_mode(select_move: Callable[..., str]) -> str | None:
     try:
         sig = inspect.signature(select_move)
     except (TypeError, ValueError):
-        return False
+        return None
+    parameters = list(sig.parameters.values())
     positional = [
         p
-        for p in sig.parameters.values()
+        for p in parameters
         if p.kind
         in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
     ]
-    return len(positional) >= 2
+    if len(positional) >= 2:
+        return "positional"
+    if any(p.kind == inspect.Parameter.KEYWORD_ONLY and p.name == "limits" for p in parameters):
+        return "keyword"
+    if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in parameters):
+        return "keyword"
+    return None
 
 
 def _invoke_select_move(
@@ -139,8 +146,11 @@ def _invoke_select_move(
     board: chess.Board,
     limits: ComputeLimits,
 ) -> str:
-    if _selector_accepts_limits(select_move):
+    limits_mode = _selector_limits_mode(select_move)
+    if limits_mode == "positional":
         return select_move(board, limits)
+    if limits_mode == "keyword":
+        return select_move(board, limits=limits)
     return select_move(board)
 
 

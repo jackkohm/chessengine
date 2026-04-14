@@ -23,7 +23,7 @@ def _lines(s: str) -> list[str]:
 
 def _session(
     commands: str,
-    select_move: Callable[[chess.Board], str],
+    select_move: Callable[..., str],
 ) -> str:
     stdin = io.StringIO(commands)
     stdout = io.StringIO()
@@ -103,6 +103,12 @@ def test_parse_go_compute_limits_bare_go() -> None:
     assert lim == ComputeLimits()
 
 
+def test_parse_go_compute_limits_infinite_and_ponder() -> None:
+    lim = parse_go_compute_limits("go ponder infinite movetime 40")
+    assert lim.movetime_ms == 40
+    assert lim.infinite is True
+
+
 def test_parse_go_compute_limits_invalid_movetime_depth() -> None:
     assert parse_go_compute_limits("go movetime nope").movetime_ms == 0
     assert parse_go_compute_limits("go movetime -5").movetime_ms == 0
@@ -160,6 +166,21 @@ def test_go_depth_passed_to_bounded_selector() -> None:
     out = _session("position startpos\ngo depth 6\nquit\n", select_move=pick)
     assert "bestmove e2e4" in out
     assert seen == [ComputeLimits(depth=6)]
+
+
+def test_go_limits_passed_to_keyword_only_selector() -> None:
+    seen: list[ComputeLimits] = []
+
+    def pick(board: chess.Board, *, limits: ComputeLimits) -> str:
+        seen.append(limits)
+        return chess.Move.from_uci("e2e4").uci()
+
+    out = _session(
+        "position startpos\ngo movetime 25 depth 4\nquit\n",
+        select_move=pick,
+    )
+    assert "bestmove e2e4" in out
+    assert seen == [ComputeLimits(movetime_ms=25, depth=4)]
 
 
 def test_one_arg_selector_backward_compatible_with_go_limits() -> None:
