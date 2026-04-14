@@ -115,6 +115,9 @@ def test_run_selftrain_loop_script_resume_continues_round_numbers_and_replay_sta
     assert lines[1]["effective_learning_rates"] == [0.00025]
 
     summary = json.loads(second.stdout)
+    assert "rounds_completed" not in summary
+    assert summary["rounds_completed_this_run"] == 1
+    assert summary["total_rounds_completed"] == 2
     assert summary["last_round"]["round_index"] == 2
     assert summary["effective_model_config"]["num_recurrent_steps"] == 2
     assert summary["effective_learning_rates"] == [0.00025]

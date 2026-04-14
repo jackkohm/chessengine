@@ -291,12 +291,32 @@ def _first_round_has_data(
     restored_buffer_size: int,
 ) -> bool:
     if loop_config.uses_mix():
+        replay_ready = loop_config.new_games_per_round > 0 or restored_buffer_size > 0
+        if loop_config.replay_slots > 0 and not replay_ready:
+            return False
         return (
             loop_config.new_games_per_round > 0
             or loop_config.corpus_slots > 0
-            or (loop_config.replay_slots > 0 and restored_buffer_size > 0)
+            or restored_buffer_size > 0
         )
     return loop_config.new_games_per_round > 0 or restored_buffer_size > 0
+
+
+def _first_round_data_error(loop_config: SelfTrainLoopConfig, *, restored_buffer_size: int) -> str:
+    if (
+        loop_config.uses_mix()
+        and loop_config.replay_slots > 0
+        and loop_config.new_games_per_round == 0
+        and restored_buffer_size == 0
+    ):
+        return (
+            "first mixed round cannot sample replay slots from an empty replay buffer; "
+            "set new_games_per_round > 0 or resume from a checkpoint with replay data"
+        )
+    return (
+        "first round cannot sample from an empty replay buffer; "
+        "set new_games_per_round > 0 or resume from a checkpoint with replay data"
+    )
 
 
 def _build_round_train_config(
@@ -473,10 +493,7 @@ def run_selftrain_loop(
         completed_rounds = 0
 
     if not _first_round_has_data(loop_config, restored_buffer_size=len(buffer)):
-        raise ValueError(
-            "first round cannot sample from an empty replay buffer; set new_games_per_round > 0 "
-            "or provide corpus_slots > 0 with a corpus PGN"
-        )
+        raise ValueError(_first_round_data_error(loop_config, restored_buffer_size=len(buffer)))
 
     records: list[dict[str, Any]] = []
 

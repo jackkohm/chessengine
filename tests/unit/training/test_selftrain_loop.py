@@ -162,6 +162,45 @@ def test_run_selftrain_loop_planner_mode_writes_jsonl_and_latest_checkpoints(
     assert all(line["effective_model_config"]["d_model"] == cfg.d_model for line in lines)
 
 
+def test_run_selftrain_loop_rejects_mixed_replay_round_without_fresh_or_restored_buffer(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import neuralchessengine.training.selftrain_loop as mod
+
+    def fail_if_called(*args, **kwargs) -> None:
+        raise AssertionError("mixed round should fail before training starts")
+
+    monkeypatch.setattr(mod, "run_selfplay_joint_train_round_detailed", fail_if_called)
+
+    loop_config = SelfTrainLoopConfig(
+        rounds=1,
+        new_games_per_round=0,
+        batch_size=1,
+        replay_slots=1,
+        corpus_slots=1,
+        pgn_path=Path("tests/fixtures/pgn/human_games.pgn"),
+        max_plies=8,
+        selector_mode="first-legal",
+        mask_probability=0.0,
+        learning_rate=1e-3,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="first mixed round cannot sample replay slots from an empty replay buffer",
+    ):
+        run_selftrain_loop(
+            model_config=_tiny_config(),
+            loop_config=loop_config,
+            pretrainer_checkpoint_path=tmp_path / "pretrainer.pt",
+            planner_checkpoint_path=tmp_path / "planner.pt",
+            round_metrics_path=tmp_path / "rounds.jsonl",
+            device=torch.device("cpu"),
+            resume=False,
+        )
+
+
 def test_run_selftrain_loop_resume_restores_buffer_round_numbers_and_seed_progression(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

@@ -125,8 +125,10 @@ def main() -> None:
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
 
+    total_rounds_completed = records[-1]["round_index"] if records else 0
     summary = {
-        "rounds_completed": len(records),
+        "rounds_completed_this_run": len(records),
+        "total_rounds_completed": total_rounds_completed,
         "pretrainer_checkpoint": str(args.pretrainer_checkpoint),
         "planner_checkpoint": str(args.planner_checkpoint),
         "round_metrics": str(args.round_metrics),
