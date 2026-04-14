@@ -12,6 +12,8 @@ class SearchSnapshot:
 @dataclass(frozen=True)
 class SearchBranch:
     move: str
+    reply_move: str
+    wdl: tuple[float, float, float]
     hazard: float
 
 
@@ -45,6 +47,8 @@ def load_search_trace_records(path: Path) -> list[SearchTraceRecord]:
                     branches=tuple(
                         SearchBranch(
                             move=branch["move"],
+                            reply_move=branch["reply_move"],
+                            wdl=tuple(branch["wdl"]),
                             hazard=float(branch["hazard"]),
                         )
                         for branch in payload["branches"]

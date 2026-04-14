@@ -25,7 +25,7 @@ def test_search_trace_batch_rejects_illegal_branch_moves() -> None:
         fen=records[0].fen,
         snapshots=records[0].snapshots,
         branches=(
-            SearchBranch(move="a1a8", hazard=0.10),
+            SearchBranch(move="a1a8", reply_move="g1f3", wdl=(0.36, 0.33, 0.31), hazard=0.10),
             records[0].branches[1],
         ),
         wdl=records[0].wdl,

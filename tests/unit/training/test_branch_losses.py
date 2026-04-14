@@ -16,8 +16,25 @@ def test_search_trace_total_loss_reports_branch_components() -> None:
         [[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]],
         dtype=torch.float32,
     )
+    branch_reply_logits = torch.tensor(
+        [[[0.0, 2.0, -1.0], [1.0, 0.5, -2.0]]],
+        dtype=torch.float32,
+    )
+    branch_reply_targets = torch.tensor(
+        [[[0.0, 1.0, 0.0], [1.0, 0.0, 0.0]]],
+        dtype=torch.float32,
+    )
+    branch_reply_legal_masks = torch.tensor([[[True, True, False], [True, True, False]]])
     hazard_logits = torch.tensor([[0.2, -0.3]], dtype=torch.float32)
     hazard_targets = torch.tensor([[0.1, 0.6]], dtype=torch.float32)
+    branch_wdl_logits = torch.tensor(
+        [[[0.2, -0.1, 0.0], [0.0, 0.1, -0.2]]],
+        dtype=torch.float32,
+    )
+    branch_wdl_targets = torch.tensor(
+        [[[0.7, 0.2, 0.1], [0.2, 0.5, 0.3]]],
+        dtype=torch.float32,
+    )
 
     branch_loss = branch_move_loss(branch_logits, branch_targets)
     expected_branch_loss = torch.stack(
@@ -37,7 +54,9 @@ def test_search_trace_total_loss_reports_branch_components() -> None:
         rank_stability_logits=torch.tensor([[2.0, -1.0, 0.5]], dtype=torch.float32),
         improvement_logits=torch.tensor([[2.0, -1.0, 0.5]], dtype=torch.float32),
         branch_move_logits=branch_logits,
+        branch_reply_logits=branch_reply_logits,
         branch_hazard_logits=hazard_logits,
+        branch_wdl_logits=branch_wdl_logits,
         wdl_logits=torch.tensor([[0.2, -0.1, 0.0]], dtype=torch.float32),
         mate_distance_logits=torch.tensor([[0.4, -0.1, 0.0, 0.2, -0.3, 0.1]], dtype=torch.float32),
         conversion_logits=torch.tensor([[0.2, 0.1, -0.4, 0.0]], dtype=torch.float32),
@@ -57,7 +76,10 @@ def test_search_trace_total_loss_reports_branch_components() -> None:
         rank_stability_targets=torch.tensor([[1.0, 0.0, 1.0]], dtype=torch.float32),
         improvement_targets=torch.tensor([[1.0, 0.0, 1.0]], dtype=torch.float32),
         branch_move_targets=branch_targets,
+        branch_reply_targets=branch_reply_targets,
+        branch_reply_legal_masks=branch_reply_legal_masks,
         branch_hazard_targets=hazard_targets,
+        branch_wdl_targets=branch_wdl_targets,
         wdl_targets=torch.tensor([[0.7, 0.2, 0.1]], dtype=torch.float32),
         mate_distance_targets=torch.tensor([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]], dtype=torch.float32),
         conversion_targets=torch.tensor([[0.0, 1.0, 0.0, 0.0]], dtype=torch.float32),

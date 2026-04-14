@@ -5,7 +5,7 @@ import torch
 import torch.nn.functional as F
 
 from neuralchessengine.board.encoding import encode_fens
-from neuralchessengine.board.move_vocab import MOVE_VOCAB, move_to_index
+from neuralchessengine.board.move_vocab import MOVE_VOCAB, legal_move_mask, move_to_index
 from neuralchessengine.board.state import BoardBatch
 from neuralchessengine.data.search_trace import SearchTraceRecord
 
@@ -19,7 +19,10 @@ class SearchTraceBatch:
     rank_stability_targets: torch.Tensor
     improvement_targets: torch.Tensor
     branch_move_targets: torch.Tensor
+    branch_reply_targets: torch.Tensor
+    branch_reply_legal_masks: torch.Tensor
     branch_hazard_targets: torch.Tensor
+    branch_wdl_targets: torch.Tensor
     wdl_targets: torch.Tensor
     mate_distance_targets: torch.Tensor
     conversion_targets: torch.Tensor
@@ -37,7 +40,10 @@ class SearchTraceBatch:
             rank_stability_targets=self.rank_stability_targets.to(device),
             improvement_targets=self.improvement_targets.to(device),
             branch_move_targets=self.branch_move_targets.to(device),
+            branch_reply_targets=self.branch_reply_targets.to(device),
+            branch_reply_legal_masks=self.branch_reply_legal_masks.to(device),
             branch_hazard_targets=self.branch_hazard_targets.to(device),
+            branch_wdl_targets=self.branch_wdl_targets.to(device),
             wdl_targets=self.wdl_targets.to(device),
             mate_distance_targets=self.mate_distance_targets.to(device),
             conversion_targets=self.conversion_targets.to(device),
@@ -134,19 +140,49 @@ def _derive_search_sensitivity_mask(selected_snapshots) -> torch.Tensor:
 
 def _branch_targets(records: list[SearchTraceRecord], num_branches: int):
     move_targets = []
+    reply_targets = []
+    reply_legal_masks = []
     hazard_targets = []
+    wdl_targets = []
     for record in records:
         if len(record.branches) < num_branches:
             raise ValueError("every search trace record must provide enough branch targets")
         legal_moves = {move.uci() for move in chess.Board(record.fen).legal_moves}
         selected_branches = record.branches[:num_branches]
+        root_board = chess.Board(record.fen)
         for branch in selected_branches:
             if branch.move not in legal_moves:
                 raise ValueError(f"branch move {branch.move} is illegal for trace position {record.fen}")
         move_indices = [move_to_index(branch.move) for branch in selected_branches]
         move_targets.append(F.one_hot(torch.tensor(move_indices), num_classes=len(MOVE_VOCAB)).to(torch.float32))
+        reply_target_rows = []
+        reply_legal_rows = []
+        reply_wdl_rows = []
+        for branch in selected_branches:
+            child = root_board.copy(stack=False)
+            child.push(chess.Move.from_uci(branch.move))
+            child_reply_mask = torch.from_numpy(legal_move_mask(child))
+            reply_idx = move_to_index(branch.reply_move)
+            if not bool(child_reply_mask[reply_idx].item()):
+                raise ValueError(
+                    f"branch reply move {branch.reply_move} is illegal after {branch.move} in {record.fen}"
+                )
+            reply_target_rows.append(
+                F.one_hot(torch.tensor(reply_idx), num_classes=len(MOVE_VOCAB)).to(torch.float32)
+            )
+            reply_legal_rows.append(child_reply_mask)
+            reply_wdl_rows.append(torch.tensor(branch.wdl, dtype=torch.float32))
+        reply_targets.append(torch.stack(reply_target_rows, dim=0))
+        reply_legal_masks.append(torch.stack(reply_legal_rows, dim=0))
         hazard_targets.append(torch.tensor([branch.hazard for branch in selected_branches], dtype=torch.float32))
-    return torch.stack(move_targets, dim=0), torch.stack(hazard_targets, dim=0)
+        wdl_targets.append(torch.stack(reply_wdl_rows, dim=0))
+    return (
+        torch.stack(move_targets, dim=0),
+        torch.stack(reply_targets, dim=0),
+        torch.stack(reply_legal_masks, dim=0),
+        torch.stack(hazard_targets, dim=0),
+        torch.stack(wdl_targets, dim=0),
+    )
 
 
 def build_search_trace_batch(
@@ -163,7 +199,13 @@ def build_search_trace_batch(
 
     _validate_budget_schedule(records, num_recurrent_steps)
     selected_snapshots = [_selected_snapshots(record, num_recurrent_steps) for record in records]
-    branch_move_targets, branch_hazard_targets = _branch_targets(records, num_branches)
+    (
+        branch_move_targets,
+        branch_reply_targets,
+        branch_reply_legal_masks,
+        branch_hazard_targets,
+        branch_wdl_targets,
+    ) = _branch_targets(records, num_branches)
     board = encode_fens([record.fen for record in records])
     step_policy_targets = []
     for step_idx in range(num_recurrent_steps):
@@ -178,7 +220,10 @@ def build_search_trace_batch(
         rank_stability_targets=_derive_rank_stability_targets(selected_snapshots),
         improvement_targets=_derive_improvement_targets(selected_snapshots),
         branch_move_targets=branch_move_targets,
+        branch_reply_targets=branch_reply_targets,
+        branch_reply_legal_masks=branch_reply_legal_masks,
         branch_hazard_targets=branch_hazard_targets,
+        branch_wdl_targets=branch_wdl_targets,
         wdl_targets=torch.tensor([record.wdl for record in records], dtype=torch.float32),
         mate_distance_targets=torch.tensor([record.mate_distance for record in records], dtype=torch.float32),
         conversion_targets=torch.tensor([record.conversion for record in records], dtype=torch.float32),

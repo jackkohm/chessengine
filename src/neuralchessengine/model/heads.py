@@ -13,7 +13,9 @@ class PlannerOutputs:
     rank_stability_logits: torch.Tensor
     improvement_logits: torch.Tensor
     branch_move_logits: torch.Tensor
+    branch_reply_logits: torch.Tensor
     branch_hazard_logits: torch.Tensor
+    branch_wdl_logits: torch.Tensor
     wdl_logits: torch.Tensor
     mate_distance_logits: torch.Tensor
     conversion_logits: torch.Tensor
@@ -31,7 +33,9 @@ class OutputHeads(nn.Module):
         self.rank_stability_head = nn.Linear(config.d_model, config.move_vocab_size)
         self.improvement_head = nn.Linear(config.d_model, config.move_vocab_size)
         self.branch_move_head = nn.Linear(config.d_model, config.num_branches * config.move_vocab_size)
+        self.branch_reply_head = nn.Linear(config.d_model, config.num_branches * config.move_vocab_size)
         self.branch_hazard_head = nn.Linear(config.d_model, config.num_branches)
+        self.branch_wdl_head = nn.Linear(config.d_model, config.num_branches * 3)
         self.wdl_head = nn.Linear(config.d_model, 3)
         self.mate_distance_head = nn.Linear(config.d_model, config.mate_distance_bins)
         self.conversion_head = nn.Linear(config.d_model, config.conversion_bins)
@@ -50,12 +54,16 @@ class OutputHeads(nn.Module):
         masked_policy = raw_policy.masked_fill(~legal_move_mask, float("-inf"))
         raw_branch_moves = self.branch_move_head(pooled).view(pooled.shape[0], self.num_branches, legal_move_mask.shape[1])
         masked_branch_moves = raw_branch_moves.masked_fill(~legal_move_mask.unsqueeze(1), float("-inf"))
+        raw_branch_reply = self.branch_reply_head(pooled).view(pooled.shape[0], self.num_branches, legal_move_mask.shape[1])
+        branch_wdl = self.branch_wdl_head(pooled).view(pooled.shape[0], self.num_branches, 3)
         return PlannerOutputs(
             policy_logits=masked_policy,
             rank_stability_logits=self.rank_stability_head(pooled),
             improvement_logits=self.improvement_head(pooled),
             branch_move_logits=masked_branch_moves,
+            branch_reply_logits=raw_branch_reply,
             branch_hazard_logits=self.branch_hazard_head(pooled),
+            branch_wdl_logits=branch_wdl,
             wdl_logits=self.wdl_head(pooled),
             mate_distance_logits=self.mate_distance_head(pooled),
             conversion_logits=self.conversion_head(pooled),

@@ -1,0 +1,50 @@
+from types import SimpleNamespace
+
+import torch
+
+from neuralchessengine.training.search_trace import search_trace_total_loss
+
+
+def test_search_trace_total_loss_reports_branch_reply_and_branch_wdl_components() -> None:
+    outputs = SimpleNamespace(
+        policy_logits=torch.tensor([[2.0, 0.0, float("-inf")]], dtype=torch.float32),
+        step_policy_logits=torch.tensor([[[1.0, 0.0, float("-inf")]], [[2.0, 0.0, float("-inf")]]], dtype=torch.float32),
+        rank_stability_logits=torch.tensor([[2.0, -1.0, 0.5]], dtype=torch.float32),
+        improvement_logits=torch.tensor([[2.0, -1.0, 0.5]], dtype=torch.float32),
+        branch_move_logits=torch.tensor([[[2.0, 0.0, -1.0], [0.5, 1.5, -2.0]]], dtype=torch.float32),
+        branch_reply_logits=torch.tensor([[[0.0, 2.0, -1.0], [1.0, 0.5, -2.0]]], dtype=torch.float32),
+        branch_hazard_logits=torch.tensor([[0.2, -0.3]], dtype=torch.float32),
+        branch_wdl_logits=torch.tensor([[[0.2, -0.1, 0.0], [0.0, 0.1, -0.2]]], dtype=torch.float32),
+        wdl_logits=torch.tensor([[0.2, -0.1, 0.0]], dtype=torch.float32),
+        mate_distance_logits=torch.tensor([[0.4, -0.1, 0.0, 0.2, -0.3, 0.1]], dtype=torch.float32),
+        conversion_logits=torch.tensor([[0.2, 0.1, -0.4, 0.0]], dtype=torch.float32),
+        move_quality_logits=torch.tensor([[0.1, 0.9]], dtype=torch.float32),
+        collapse_logits=torch.tensor([[0.6, -0.6]], dtype=torch.float32),
+        uncertainty=torch.tensor([0.25], dtype=torch.float32),
+        halting_logits=torch.tensor([0.1], dtype=torch.float32),
+    )
+    batch = SimpleNamespace(
+        board=SimpleNamespace(legal_move_mask=torch.tensor([[True, True, True]])),
+        search_sensitivity_mask=torch.tensor([[True, False, True]]),
+        policy_targets=torch.tensor([[1.0, 0.0, 0.0]], dtype=torch.float32),
+        step_policy_targets=torch.tensor([[[1.0, 0.0, 0.0]], [[1.0, 0.0, 0.0]]], dtype=torch.float32),
+        rank_stability_targets=torch.tensor([[1.0, 0.0, 1.0]], dtype=torch.float32),
+        improvement_targets=torch.tensor([[1.0, 0.0, 1.0]], dtype=torch.float32),
+        branch_move_targets=torch.tensor([[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]], dtype=torch.float32),
+        branch_reply_targets=torch.tensor([[[0.0, 1.0, 0.0], [1.0, 0.0, 0.0]]], dtype=torch.float32),
+        branch_reply_legal_masks=torch.tensor([[[True, True, False], [True, True, False]]]),
+        branch_hazard_targets=torch.tensor([[0.1, 0.6]], dtype=torch.float32),
+        branch_wdl_targets=torch.tensor([[[0.7, 0.2, 0.1], [0.2, 0.5, 0.3]]], dtype=torch.float32),
+        wdl_targets=torch.tensor([[0.7, 0.2, 0.1]], dtype=torch.float32),
+        mate_distance_targets=torch.tensor([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]], dtype=torch.float32),
+        conversion_targets=torch.tensor([[0.0, 1.0, 0.0, 0.0]], dtype=torch.float32),
+        move_quality_targets=torch.tensor([[0.0, 1.0]], dtype=torch.float32),
+        collapse_targets=torch.tensor([[1.0, 0.0]], dtype=torch.float32),
+        uncertainty_targets=torch.tensor([0.5], dtype=torch.float32),
+        halting_targets=torch.tensor([1.0], dtype=torch.float32),
+    )
+
+    _, metrics = search_trace_total_loss(outputs, batch)
+
+    assert "branch_reply_loss" in metrics
+    assert "branch_wdl_loss" in metrics

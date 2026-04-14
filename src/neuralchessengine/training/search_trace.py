@@ -26,6 +26,21 @@ def branch_move_loss(branch_move_logits: torch.Tensor, branch_move_targets: torc
     return torch.stack(losses).mean()
 
 
+def branch_reply_loss(
+    branch_reply_logits: torch.Tensor,
+    branch_reply_targets: torch.Tensor,
+    branch_reply_legal_masks: torch.Tensor,
+) -> torch.Tensor:
+    losses = []
+    for branch_idx in range(branch_reply_logits.shape[1]):
+        masked_logits = branch_reply_logits[:, branch_idx, :].masked_fill(
+            ~branch_reply_legal_masks[:, branch_idx, :],
+            float("-inf"),
+        )
+        losses.append(soft_cross_entropy(masked_logits, branch_reply_targets[:, branch_idx, :]))
+    return torch.stack(losses).mean()
+
+
 def recurrent_policy_loss(step_policy_logits: torch.Tensor, step_policy_targets: torch.Tensor) -> torch.Tensor:
     if step_policy_logits.shape[0] <= 1:
         return torch.zeros((), device=step_policy_logits.device, dtype=step_policy_logits.dtype)
@@ -52,7 +67,18 @@ def search_trace_total_loss(outputs, batch):
         batch.search_sensitivity_mask,
     )
     branch_moves = branch_move_loss(outputs.branch_move_logits, batch.branch_move_targets)
+    branch_reply = branch_reply_loss(
+        outputs.branch_reply_logits,
+        batch.branch_reply_targets,
+        batch.branch_reply_legal_masks,
+    )
     branch_hazard = F.mse_loss(outputs.branch_hazard_logits, batch.branch_hazard_targets)
+    branch_wdl = torch.stack(
+        [
+            soft_cross_entropy(outputs.branch_wdl_logits[:, branch_idx, :], batch.branch_wdl_targets[:, branch_idx, :])
+            for branch_idx in range(outputs.branch_wdl_logits.shape[1])
+        ]
+    ).mean()
     wdl = soft_cross_entropy(outputs.wdl_logits, batch.wdl_targets)
     mate_distance = soft_cross_entropy(outputs.mate_distance_logits, batch.mate_distance_targets)
     conversion = soft_cross_entropy(outputs.conversion_logits, batch.conversion_targets)
@@ -66,7 +92,9 @@ def search_trace_total_loss(outputs, batch):
         + rank_stability
         + improvement
         + branch_moves
+        + branch_reply
         + branch_hazard
+        + branch_wdl
         + wdl
         + mate_distance
         + conversion
@@ -82,7 +110,9 @@ def search_trace_total_loss(outputs, batch):
         "rank_stability_loss": rank_stability.detach(),
         "improvement_loss": improvement.detach(),
         "branch_move_loss": branch_moves.detach(),
+        "branch_reply_loss": branch_reply.detach(),
         "branch_hazard_loss": branch_hazard.detach(),
+        "branch_wdl_loss": branch_wdl.detach(),
         "wdl_loss": wdl.detach(),
         "mate_distance_loss": mate_distance.detach(),
         "conversion_loss": conversion.detach(),

@@ -12,7 +12,9 @@ def test_trace_distillation_runs_one_step_on_fixture() -> None:
         "rank_stability_loss",
         "improvement_loss",
         "branch_move_loss",
+        "branch_reply_loss",
         "branch_hazard_loss",
+        "branch_wdl_loss",
         "mate_distance_loss",
         "conversion_loss",
     ):

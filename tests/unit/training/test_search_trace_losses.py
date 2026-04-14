@@ -34,7 +34,15 @@ def test_search_trace_total_loss_is_finite_and_reports_component_sum() -> None:
         rank_stability_logits=logits,
         improvement_logits=logits,
         branch_move_logits=branch_logits,
+        branch_reply_logits=torch.tensor(
+            [[[0.0, 2.0, -1.0], [1.0, 0.5, -2.0]]],
+            dtype=torch.float32,
+        ),
         branch_hazard_logits=branch_hazards,
+        branch_wdl_logits=torch.tensor(
+            [[[0.2, -0.1, 0.0], [0.0, 0.1, -0.2]]],
+            dtype=torch.float32,
+        ),
         wdl_logits=torch.tensor([[0.2, -0.1, 0.0]], dtype=torch.float32),
         mate_distance_logits=torch.tensor([[0.4, -0.1, 0.0, 0.2, -0.3, 0.1]], dtype=torch.float32),
         conversion_logits=torch.tensor([[0.2, 0.1, -0.4, 0.0]], dtype=torch.float32),
@@ -58,7 +66,16 @@ def test_search_trace_total_loss_is_finite_and_reports_component_sum() -> None:
         rank_stability_targets=targets,
         improvement_targets=targets,
         branch_move_targets=branch_targets,
+        branch_reply_targets=torch.tensor(
+            [[[0.0, 1.0, 0.0], [1.0, 0.0, 0.0]]],
+            dtype=torch.float32,
+        ),
+        branch_reply_legal_masks=torch.tensor([[[True, True, False], [True, True, False]]]),
         branch_hazard_targets=branch_hazard_targets,
+        branch_wdl_targets=torch.tensor(
+            [[[0.7, 0.2, 0.1], [0.2, 0.5, 0.3]]],
+            dtype=torch.float32,
+        ),
         wdl_targets=torch.tensor([[0.7, 0.2, 0.1]], dtype=torch.float32),
         mate_distance_targets=torch.tensor([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]], dtype=torch.float32),
         conversion_targets=torch.tensor([[0.0, 1.0, 0.0, 0.0]], dtype=torch.float32),
@@ -83,7 +100,9 @@ def test_search_trace_total_loss_is_finite_and_reports_component_sum() -> None:
         + metrics["rank_stability_loss"]
         + metrics["improvement_loss"]
         + metrics["branch_move_loss"]
+        + metrics["branch_reply_loss"]
         + metrics["branch_hazard_loss"]
+        + metrics["branch_wdl_loss"]
         + metrics["wdl_loss"]
         + metrics["mate_distance_loss"]
         + metrics["conversion_loss"]
