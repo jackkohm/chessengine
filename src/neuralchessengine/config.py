@@ -8,7 +8,7 @@ class ModelConfig:
     move_vocab_size: int = len(MOVE_VOCAB)
     # One global token plus 64 board squares (fixed square order).
     seq_len: int = 65
-    global_feature_dim: int = 8
+    global_feature_dim: int = 15
     d_model: int = 256
     num_heads: int = 8
     num_layers: int = 4

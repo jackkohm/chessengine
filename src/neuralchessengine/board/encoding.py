@@ -33,6 +33,9 @@ def _encode_square_tokens(board: chess.Board) -> np.ndarray:
 
 
 def _encode_global_features(board: chess.Board) -> np.ndarray:
+    ep_file_features = np.zeros(8, dtype=np.float32)
+    if board.ep_square is not None:
+        ep_file_features[chess.square_file(board.ep_square)] = 1.0
     return np.asarray(
         [
             float(board.turn),
@@ -42,7 +45,7 @@ def _encode_global_features(board: chess.Board) -> np.ndarray:
             float(board.has_queenside_castling_rights(chess.BLACK)),
             board.halfmove_clock / 100.0,
             board.fullmove_number / 200.0,
-            float(board.ep_square is not None),
+            *ep_file_features.tolist(),
         ],
         dtype=np.float32,
     )

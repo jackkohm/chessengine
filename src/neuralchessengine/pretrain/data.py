@@ -13,6 +13,8 @@ def build_pretrain_batch(
 ) -> PretrainBatch:
     if not fens:
         raise ValueError("build_pretrain_batch requires at least one FEN")
+    if not 0.0 <= mask_probability <= 1.0:
+        raise ValueError("build_pretrain_batch requires mask_probability in [0, 1]")
     boards = [chess.Board(fen) for fen in fens]
     encoded = encode_fens(fens)
     original_square_tokens = encoded.square_tokens.clone()

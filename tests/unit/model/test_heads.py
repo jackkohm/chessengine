@@ -43,7 +43,7 @@ def test_terminal_position_raises_clear_error() -> None:
     model = BaselinePlanner(ModelConfig())
     board = BoardBatch(
         square_tokens=torch.zeros(1, 64, dtype=torch.long),
-        global_features=torch.zeros(1, 8, dtype=torch.float32),
+        global_features=torch.zeros(1, 15, dtype=torch.float32),
         legal_move_mask=torch.zeros(1, len(MOVE_VOCAB), dtype=torch.bool),
     )
     with pytest.raises(ValueError, match="Policy head requires"):
