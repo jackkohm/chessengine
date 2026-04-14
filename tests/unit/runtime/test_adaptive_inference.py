@@ -123,6 +123,42 @@ def test_default_halting_threshold_stops_early(monkeypatch: pytest.MonkeyPatch) 
     assert result.halted_early
 
 
+def test_default_halting_threshold_still_respects_min_steps(monkeypatch: pytest.MonkeyPatch) -> None:
+    batch = build_synthetic_trace_batch(batch_size=1).board
+    planner = RecurrentPlanner(ModelConfig(num_recurrent_steps=8))
+
+    real_forward = planner.step.forward
+
+    def patched_forward(
+        self: PlannerStep,
+        latent: torch.Tensor,
+        legal_move_mask: torch.Tensor,
+        padding_mask: torch.Tensor,
+    ):
+        latent2, outputs = real_forward(latent, legal_move_mask, padding_mask)
+        return latent2, replace(
+            outputs,
+            halting_logits=torch.tensor([20.0], device=outputs.halting_logits.device),
+        )
+
+    monkeypatch.setattr(
+        planner.step,
+        "forward",
+        types.MethodType(patched_forward, planner.step),
+    )
+
+    result = adaptive_recurrent_inference(
+        planner,
+        batch,
+        min_steps=3,
+        max_steps=10,
+        halting_prob_threshold=0.5,
+    )
+    assert result.steps_used == 3
+    assert result.halted_early
+    assert result.outputs.step_halting_logits.shape == (3, 1)
+
+
 def test_adaptive_inference_result_type() -> None:
     batch = build_synthetic_trace_batch(batch_size=1).board
     planner = RecurrentPlanner(ModelConfig(num_recurrent_steps=4))
