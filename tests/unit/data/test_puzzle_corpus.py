@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import chess
+import pytest
 
 from neuralchessengine.data.puzzle_corpus import (
     PuzzleRejectionKind,
@@ -10,7 +11,7 @@ from neuralchessengine.data.puzzle_corpus import (
 )
 
 
-FIXTURE = Path("tests/fixtures/puzzles/lichess_sample.csv")
+FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "puzzles" / "lichess_sample.csv"
 
 
 def test_load_puzzle_corpus_parses_accepted_lichess_rows() -> None:
@@ -44,6 +45,21 @@ def test_load_puzzle_corpus_allows_source_override() -> None:
 
     assert {record.source for record in result.puzzles} == {PuzzleSource.CUSTOM}
     assert {record.source for record in result.rejected} == {PuzzleSource.CUSTOM}
+
+
+def test_load_puzzle_corpus_rejects_invalid_explicit_source_string() -> None:
+    with pytest.raises(ValueError, match="invalid puzzle source"):
+        load_puzzle_corpus(FIXTURE, source="bogus")
+
+
+def test_load_puzzle_corpus_accepts_utf8_bom_header_exports(tmp_path: Path) -> None:
+    bom_fixture = tmp_path / "lichess_bom_sample.csv"
+    bom_fixture.write_text("\ufeff" + FIXTURE.read_text(encoding="utf-8"), encoding="utf-8")
+
+    result = load_puzzle_corpus(bom_fixture)
+
+    assert len(result.puzzles) == 2
+    assert [record.puzzle_id for record in result.puzzles] == ["good-start", "good-fen"]
 
 
 def test_load_puzzle_corpus_rejects_bad_rows_cleanly() -> None:

@@ -6,6 +6,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
+FIXTURE = ROOT / "tests" / "fixtures" / "puzzles" / "lichess_sample.csv"
 
 
 def _torch_block_env(tmp_path: Path) -> dict[str, str]:
@@ -43,7 +44,7 @@ def test_puzzle_corpus_module_imports_without_torch(tmp_path: Path) -> None:
                 "import json",
                 "from pathlib import Path",
                 "from neuralchessengine.data.puzzle_corpus import load_puzzle_corpus, summarize_puzzle_corpus",
-                "summary = summarize_puzzle_corpus(load_puzzle_corpus(Path('tests/fixtures/puzzles/lichess_sample.csv')))",
+                f"summary = summarize_puzzle_corpus(load_puzzle_corpus(Path(r'{FIXTURE}')))",
                 "print(json.dumps({'accepted_puzzles': summary.accepted_puzzles, 'rejected_puzzles': summary.rejected_puzzles, 'total_solution_plies': summary.total_solution_plies}, sort_keys=True))",
             )
         ),
@@ -68,7 +69,7 @@ def test_puzzle_corpus_module_imports_without_torch(tmp_path: Path) -> None:
 
 def test_summarize_puzzle_corpus_script_runs_without_torch(tmp_path: Path) -> None:
     completed = subprocess.run(
-        [sys.executable, "scripts/summarize_puzzle_corpus.py", "tests/fixtures/puzzles/lichess_sample.csv"],
+        [sys.executable, "scripts/summarize_puzzle_corpus.py", str(FIXTURE)],
         cwd=ROOT,
         env=_torch_block_env(tmp_path),
         capture_output=True,
@@ -79,7 +80,7 @@ def test_summarize_puzzle_corpus_script_runs_without_torch(tmp_path: Path) -> No
     assert completed.returncode == 0, completed.stderr
     assert json.loads(completed.stdout) == {
         "accepted_puzzles": 2,
-        "path": "tests/fixtures/puzzles/lichess_sample.csv",
+        "path": str(FIXTURE),
         "puzzles_by_source": {"lichess": 2},
         "rejected_puzzles": 3,
         "rejections_by_kind": {

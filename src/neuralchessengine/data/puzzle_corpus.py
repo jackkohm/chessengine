@@ -33,7 +33,8 @@ class PuzzleSource(str, Enum):
         for member in cls:
             if member.value == normalized:
                 return member
-        return cls.UNKNOWN
+        valid_values = ", ".join(member.value for member in cls)
+        raise ValueError(f"invalid puzzle source {value!r}; expected one of: {valid_values}")
 
 
 class PuzzleRejectionKind(str, Enum):
@@ -92,7 +93,7 @@ def load_puzzle_corpus(path: Path, source: PuzzleSource | str | None = None) -> 
     rejected: list[RejectedPuzzleRecord] = []
     resolved_source = _resolve_source(path, source)
 
-    with path.open("r", encoding="utf-8", newline="") as handle:
+    with path.open("r", encoding="utf-8-sig", newline="") as handle:
         reader = csv.DictReader(handle)
         _validate_required_columns(reader.fieldnames)
 
