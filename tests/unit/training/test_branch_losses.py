@@ -70,10 +70,22 @@ def test_search_trace_total_loss_reports_branch_components() -> None:
         collapse_logits=torch.tensor([[0.6, -0.6]], dtype=torch.float32),
         uncertainty=torch.tensor([0.25], dtype=torch.float32),
         halting_logits=torch.tensor([0.1], dtype=torch.float32),
+        step_rank_stability_logits=torch.tensor(
+            [[[20.0, -20.0, 20.0]], [[20.0, -20.0, 20.0]]],
+            dtype=torch.float32,
+        ),
+        step_improvement_logits=torch.tensor(
+            [[[20.0, -20.0, 20.0]], [[20.0, -20.0, 20.0]]],
+            dtype=torch.float32,
+        ),
+        step_halting_logits=torch.tensor([[0.0], [20.0]], dtype=torch.float32),
     )
     batch = SimpleNamespace(
         board=SimpleNamespace(legal_move_mask=torch.tensor([[True, True, True]])),
         search_sensitivity_mask=torch.tensor([[True, False, True]]),
+        step_search_sensitivity_mask=torch.tensor(
+            [[[True, False, True]], [[True, False, True]]],
+        ),
         policy_targets=torch.tensor([[1.0, 0.0, 0.0]], dtype=torch.float32),
         step_policy_targets=torch.tensor(
             [[[1.0, 0.0, 0.0]], [[1.0, 0.0, 0.0]]],
@@ -81,6 +93,10 @@ def test_search_trace_total_loss_reports_branch_components() -> None:
         ),
         rank_stability_targets=torch.tensor([[1.0, 0.0, 1.0]], dtype=torch.float32),
         improvement_targets=torch.tensor([[1.0, 0.0, 1.0]], dtype=torch.float32),
+        step_rank_stability_targets=torch.tensor([[1.0, 0.0, 1.0]], dtype=torch.float32).unsqueeze(0).expand(2, -1, -1),
+        step_improvement_targets=torch.tensor([[1.0, 0.0, 1.0]], dtype=torch.float32).unsqueeze(0).expand(2, -1, -1),
+        step_halting_targets=torch.tensor([[0.0], [1.0]], dtype=torch.float32),
+        step_halting_mask=torch.tensor([[False], [True]], dtype=torch.bool),
         branch_move_targets=branch_targets,
         branch_reply_targets=branch_reply_targets,
         branch_reply_legal_masks=branch_reply_legal_masks,

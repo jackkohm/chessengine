@@ -18,6 +18,30 @@ def masked_binary_logits_loss(
     return F.binary_cross_entropy_with_logits(legal_logits, legal_targets)
 
 
+def masked_binary_logits_loss_steps(
+    logits: torch.Tensor,
+    targets: torch.Tensor,
+    legal_move_mask: torch.Tensor,
+    supervision_mask: torch.Tensor,
+) -> torch.Tensor:
+    """BCE over [S, B, V] logits where supervision_mask already encodes valid (step, batch) positions."""
+    legal = legal_move_mask.unsqueeze(0).expand_as(logits)
+    active_mask = legal & supervision_mask
+    if not active_mask.any():
+        return (logits * 0).sum()
+    return F.binary_cross_entropy_with_logits(logits[active_mask], targets[active_mask])
+
+
+def step_halting_logits_loss(
+    logits: torch.Tensor,
+    targets: torch.Tensor,
+    valid_mask: torch.Tensor,
+) -> torch.Tensor:
+    if not valid_mask.any():
+        return (logits * 0).sum()
+    return F.binary_cross_entropy_with_logits(logits[valid_mask], targets[valid_mask])
+
+
 def branch_move_loss(branch_move_logits: torch.Tensor, branch_move_targets: torch.Tensor) -> torch.Tensor:
     losses = [
         soft_cross_entropy(branch_move_logits[:, branch_idx, :], branch_move_targets[:, branch_idx, :])
@@ -91,6 +115,26 @@ def search_trace_total_loss(outputs, batch):
         batch.board.legal_move_mask,
         batch.search_sensitivity_mask,
     )
+    num_step, batch_size, vocab = outputs.step_rank_stability_logits.shape
+    device = outputs.step_rank_stability_logits.device
+    step_ge_one = torch.arange(num_step, device=device).view(num_step, 1, 1).expand(num_step, batch_size, vocab) >= 1
+    step_rank_stability = masked_binary_logits_loss_steps(
+        outputs.step_rank_stability_logits,
+        batch.step_rank_stability_targets,
+        batch.board.legal_move_mask,
+        batch.step_search_sensitivity_mask,
+    )
+    step_improvement = masked_binary_logits_loss_steps(
+        outputs.step_improvement_logits,
+        batch.step_improvement_targets,
+        batch.board.legal_move_mask,
+        batch.step_search_sensitivity_mask & step_ge_one,
+    )
+    step_halting = step_halting_logits_loss(
+        outputs.step_halting_logits,
+        batch.step_halting_targets,
+        batch.step_halting_mask,
+    )
     branch_moves = branch_move_loss(outputs.branch_move_logits, batch.branch_move_targets)
     branch_reply = branch_reply_loss(
         outputs.branch_reply_logits,
@@ -123,6 +167,9 @@ def search_trace_total_loss(outputs, batch):
         + step_policy
         + rank_stability
         + improvement
+        + step_rank_stability
+        + step_improvement
+        + step_halting
         + branch_moves
         + branch_reply
         + branch_hazard
@@ -144,6 +191,9 @@ def search_trace_total_loss(outputs, batch):
         "step_policy_loss": step_policy.detach(),
         "rank_stability_loss": rank_stability.detach(),
         "improvement_loss": improvement.detach(),
+        "step_rank_stability_loss": step_rank_stability.detach(),
+        "step_improvement_loss": step_improvement.detach(),
+        "step_halting_loss": step_halting.detach(),
         "branch_move_loss": branch_moves.detach(),
         "branch_reply_loss": branch_reply.detach(),
         "branch_hazard_loss": branch_hazard.detach(),

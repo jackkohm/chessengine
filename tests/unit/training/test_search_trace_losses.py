@@ -57,10 +57,34 @@ def test_search_trace_total_loss_is_finite_and_reports_component_sum() -> None:
         collapse_logits=torch.tensor([[0.6, -0.6]], dtype=torch.float32),
         uncertainty=torch.tensor([0.25], dtype=torch.float32),
         halting_logits=torch.tensor([0.1], dtype=torch.float32),
+        step_rank_stability_logits=torch.tensor(
+            [
+                [[20.0, -20.0, 20.0]],
+                [[20.0, -20.0, 20.0]],
+                [[20.0, -20.0, 20.0]],
+            ],
+            dtype=torch.float32,
+        ),
+        step_improvement_logits=torch.tensor(
+            [
+                [[20.0, -20.0, 20.0]],
+                [[20.0, -20.0, 20.0]],
+                [[20.0, -20.0, 20.0]],
+            ],
+            dtype=torch.float32,
+        ),
+        step_halting_logits=torch.tensor([[0.0], [20.0], [-20.0]], dtype=torch.float32),
     )
     batch = SimpleNamespace(
         board=SimpleNamespace(legal_move_mask=legal),
         search_sensitivity_mask=legal,
+        step_search_sensitivity_mask=torch.tensor(
+            [
+                [[True, False, True]],
+                [[True, False, True]],
+                [[True, False, True]],
+            ]
+        ),
         policy_targets=torch.tensor([[1.0, 0.0, 0.0]], dtype=torch.float32),
         step_policy_targets=torch.tensor(
             [
@@ -72,6 +96,10 @@ def test_search_trace_total_loss_is_finite_and_reports_component_sum() -> None:
         ),
         rank_stability_targets=targets,
         improvement_targets=targets,
+        step_rank_stability_targets=targets.unsqueeze(0).expand(3, -1, -1),
+        step_improvement_targets=targets.unsqueeze(0).expand(3, -1, -1),
+        step_halting_targets=torch.tensor([[0.0], [1.0], [0.0]], dtype=torch.float32),
+        step_halting_mask=torch.tensor([[False], [True], [True]], dtype=torch.bool),
         branch_move_targets=branch_targets,
         branch_reply_targets=torch.tensor(
             [[[0.0, 1.0, 0.0], [1.0, 0.0, 0.0]]],
@@ -109,6 +137,9 @@ def test_search_trace_total_loss_is_finite_and_reports_component_sum() -> None:
         + metrics["step_policy_loss"]
         + metrics["rank_stability_loss"]
         + metrics["improvement_loss"]
+        + metrics["step_rank_stability_loss"]
+        + metrics["step_improvement_loss"]
+        + metrics["step_halting_loss"]
         + metrics["branch_move_loss"]
         + metrics["branch_reply_loss"]
         + metrics["branch_hazard_loss"]
@@ -155,14 +186,36 @@ def test_search_trace_total_loss_rejects_branch_continuation_bucket_mismatch() -
         collapse_logits=torch.tensor([[0.6, -0.6]], dtype=torch.float32),
         uncertainty=torch.tensor([0.25], dtype=torch.float32),
         halting_logits=torch.tensor([0.1], dtype=torch.float32),
+        step_rank_stability_logits=torch.tensor(
+            [
+                [[20.0, -20.0, 20.0]],
+                [[20.0, -20.0, 20.0]],
+            ],
+            dtype=torch.float32,
+        ),
+        step_improvement_logits=torch.tensor(
+            [
+                [[20.0, -20.0, 20.0]],
+                [[20.0, -20.0, 20.0]],
+            ],
+            dtype=torch.float32,
+        ),
+        step_halting_logits=torch.tensor([[0.0], [20.0]], dtype=torch.float32),
     )
     batch = SimpleNamespace(
         board=SimpleNamespace(legal_move_mask=torch.tensor([[True, False, True]])),
         search_sensitivity_mask=torch.tensor([[True, False, True]]),
+        step_search_sensitivity_mask=torch.tensor(
+            [[[True, False, True]], [[True, False, True]]],
+        ),
         policy_targets=torch.tensor([[1.0, 0.0, 0.0]], dtype=torch.float32),
         step_policy_targets=torch.tensor([[[1.0, 0.0, 0.0]], [[1.0, 0.0, 0.0]]], dtype=torch.float32),
         rank_stability_targets=torch.tensor([[1.0, 0.0, 1.0]], dtype=torch.float32),
         improvement_targets=torch.tensor([[1.0, 0.0, 1.0]], dtype=torch.float32),
+        step_rank_stability_targets=torch.tensor([[1.0, 0.0, 1.0]], dtype=torch.float32).unsqueeze(0).expand(2, -1, -1),
+        step_improvement_targets=torch.tensor([[1.0, 0.0, 1.0]], dtype=torch.float32).unsqueeze(0).expand(2, -1, -1),
+        step_halting_targets=torch.tensor([[0.0], [1.0]], dtype=torch.float32),
+        step_halting_mask=torch.tensor([[False], [True]], dtype=torch.bool),
         branch_move_targets=torch.tensor([[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]], dtype=torch.float32),
         branch_reply_targets=torch.tensor([[[0.0, 1.0, 0.0], [1.0, 0.0, 0.0]]], dtype=torch.float32),
         branch_reply_legal_masks=torch.tensor([[[True, True, False], [True, True, False]]]),

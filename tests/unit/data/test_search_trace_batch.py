@@ -27,6 +27,18 @@ def test_build_search_trace_batch_aligns_budget_steps_and_derives_targets() -> N
     assert batch.uncertainty_targets.tolist() == [0.5, 0.5]
     assert batch.halting_targets.tolist() == [1.0, 1.0]
 
+    assert batch.step_halting_targets.shape == (3, 2)
+    assert batch.step_halting_mask.tolist() == [
+        [False, False],
+        [True, True],
+        [True, True],
+    ]
+    assert batch.step_halting_targets[1, 0].item() == 0.0
+    assert batch.step_halting_targets[2, 0].item() == 1.0
+    assert batch.step_rank_stability_targets.shape == (3, 2, batch.policy_targets.shape[1])
+    assert batch.step_improvement_targets.shape == batch.step_rank_stability_targets.shape
+    assert batch.step_search_sensitivity_mask.shape == batch.step_rank_stability_targets.shape
+
 
 def test_build_search_trace_batch_uses_requested_horizon_for_derived_targets() -> None:
     records = load_search_trace_records(Path("tests/fixtures/search_traces/sample_trace.jsonl"))

@@ -19,8 +19,11 @@ class SearchTraceBatch:
     policy_targets: torch.Tensor
     step_policy_targets: torch.Tensor
     search_sensitivity_mask: torch.Tensor
+    step_search_sensitivity_mask: torch.Tensor
     rank_stability_targets: torch.Tensor
     improvement_targets: torch.Tensor
+    step_rank_stability_targets: torch.Tensor
+    step_improvement_targets: torch.Tensor
     branch_move_targets: torch.Tensor
     branch_reply_targets: torch.Tensor
     branch_reply_legal_masks: torch.Tensor
@@ -37,6 +40,8 @@ class SearchTraceBatch:
     collapse_targets: torch.Tensor
     uncertainty_targets: torch.Tensor
     halting_targets: torch.Tensor
+    step_halting_targets: torch.Tensor
+    step_halting_mask: torch.Tensor
 
     def to(self, device: torch.device) -> "SearchTraceBatch":
         return SearchTraceBatch(
@@ -44,8 +49,11 @@ class SearchTraceBatch:
             policy_targets=self.policy_targets.to(device),
             step_policy_targets=self.step_policy_targets.to(device),
             search_sensitivity_mask=self.search_sensitivity_mask.to(device),
+            step_search_sensitivity_mask=self.step_search_sensitivity_mask.to(device),
             rank_stability_targets=self.rank_stability_targets.to(device),
             improvement_targets=self.improvement_targets.to(device),
+            step_rank_stability_targets=self.step_rank_stability_targets.to(device),
+            step_improvement_targets=self.step_improvement_targets.to(device),
             branch_move_targets=self.branch_move_targets.to(device),
             branch_reply_targets=self.branch_reply_targets.to(device),
             branch_reply_legal_masks=self.branch_reply_legal_masks.to(device),
@@ -62,6 +70,8 @@ class SearchTraceBatch:
             collapse_targets=self.collapse_targets.to(device),
             uncertainty_targets=self.uncertainty_targets.to(device),
             halting_targets=self.halting_targets.to(device),
+            step_halting_targets=self.step_halting_targets.to(device),
+            step_halting_mask=self.step_halting_mask.to(device),
         )
 
 
@@ -147,6 +157,47 @@ def _derive_search_sensitivity_mask(selected_snapshots) -> torch.Tensor:
             mask[move_to_index(move)] = True
         dense_masks.append(mask)
     return torch.stack(dense_masks, dim=0)
+
+
+def _derive_step_halting(selected_snapshots: list, num_steps: int) -> tuple[torch.Tensor, torch.Tensor]:
+    batch_size = len(selected_snapshots)
+    targets = torch.zeros(num_steps, batch_size, dtype=torch.float32)
+    mask = torch.zeros(num_steps, batch_size, dtype=torch.bool)
+    for b, snaps in enumerate(selected_snapshots):
+        for t in range(1, num_steps):
+            mask[t, b] = True
+            targets[t, b] = float(snaps[t].ranked_moves[0] == snaps[t - 1].ranked_moves[0])
+    return targets, mask
+
+
+def _derive_step_rank_stability_targets(selected_snapshots, num_steps: int) -> torch.Tensor:
+    layers = []
+    for t in range(num_steps):
+        prefixes = [snaps[0 : t + 1] for snaps in selected_snapshots]
+        layers.append(_derive_rank_stability_targets(prefixes))
+    return torch.stack(layers, dim=0)
+
+
+def _derive_step_improvement_targets(selected_snapshots, num_steps: int) -> torch.Tensor:
+    layers = []
+    for t in range(num_steps):
+        prefixes = [snaps[0 : t + 1] for snaps in selected_snapshots]
+        dense_rows = []
+        for snapshots in prefixes:
+            if len(snapshots) < 2:
+                dense_rows.append(torch.zeros(len(MOVE_VOCAB), dtype=torch.float32))
+            else:
+                dense_rows.append(_derive_improvement_targets([snapshots])[0])
+        layers.append(torch.stack(dense_rows, dim=0))
+    return torch.stack(layers, dim=0)
+
+
+def _derive_step_search_sensitivity_mask(selected_snapshots, num_steps: int) -> torch.Tensor:
+    layers = []
+    for t in range(num_steps):
+        prefixes = [snaps[0 : t + 1] for snaps in selected_snapshots]
+        layers.append(_derive_search_sensitivity_mask(prefixes))
+    return torch.stack(layers, dim=0)
 
 
 def _post_reply_continuation_bucket(board: chess.Board, num_buckets: int) -> int:
@@ -264,13 +315,18 @@ def build_search_trace_batch(
         indices = [move_to_index(snapshots[step_idx].ranked_moves[0]) for snapshots in selected_snapshots]
         step_policy_targets.append(_one_hot(indices))
 
+    step_halting_targets, step_halting_mask = _derive_step_halting(selected_snapshots, num_recurrent_steps)
+
     return SearchTraceBatch(
         board=board,
         policy_targets=step_policy_targets[-1],
         step_policy_targets=torch.stack(step_policy_targets, dim=0),
         search_sensitivity_mask=_derive_search_sensitivity_mask(selected_snapshots),
+        step_search_sensitivity_mask=_derive_step_search_sensitivity_mask(selected_snapshots, num_recurrent_steps),
         rank_stability_targets=_derive_rank_stability_targets(selected_snapshots),
         improvement_targets=_derive_improvement_targets(selected_snapshots),
+        step_rank_stability_targets=_derive_step_rank_stability_targets(selected_snapshots, num_recurrent_steps),
+        step_improvement_targets=_derive_step_improvement_targets(selected_snapshots, num_recurrent_steps),
         branch_move_targets=branch_move_targets,
         branch_reply_targets=branch_reply_targets,
         branch_reply_legal_masks=branch_reply_legal_masks,
@@ -287,4 +343,6 @@ def build_search_trace_batch(
         collapse_targets=torch.tensor([record.collapse for record in records], dtype=torch.float32),
         uncertainty_targets=_derive_uncertainty_targets(selected_snapshots),
         halting_targets=_derive_halting_targets(selected_snapshots),
+        step_halting_targets=step_halting_targets,
+        step_halting_mask=step_halting_mask,
     )

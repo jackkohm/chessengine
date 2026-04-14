@@ -59,13 +59,29 @@ def test_total_loss_and_search_trace_loss_report_extended_value_components() -> 
                 [[[1.0, 0.0, float("-inf")]], [[2.0, 0.0, float("-inf")]]],
                 dtype=torch.float32,
             ),
+            step_rank_stability_logits=torch.tensor(
+                [[[20.0, -20.0, 20.0]], [[20.0, -20.0, 20.0]]],
+                dtype=torch.float32,
+            ),
+            step_improvement_logits=torch.tensor(
+                [[[20.0, -20.0, 20.0]], [[20.0, -20.0, 20.0]]],
+                dtype=torch.float32,
+            ),
+            step_halting_logits=torch.tensor([[0.0], [20.0]], dtype=torch.float32),
         ),
         SimpleNamespace(
             **batch.__dict__,
             board=SimpleNamespace(legal_move_mask=torch.tensor([[True, True, True]])),
             search_sensitivity_mask=torch.tensor([[True, False, True]]),
+            step_search_sensitivity_mask=torch.tensor(
+                [[[True, False, True]], [[True, False, True]]],
+            ),
             rank_stability_targets=torch.tensor([[1.0, 0.0, 1.0]], dtype=torch.float32),
             improvement_targets=torch.tensor([[1.0, 0.0, 1.0]], dtype=torch.float32),
+            step_rank_stability_targets=torch.tensor([[1.0, 0.0, 1.0]], dtype=torch.float32).unsqueeze(0).expand(2, -1, -1),
+            step_improvement_targets=torch.tensor([[1.0, 0.0, 1.0]], dtype=torch.float32).unsqueeze(0).expand(2, -1, -1),
+            step_halting_targets=torch.tensor([[0.0], [1.0]], dtype=torch.float32),
+            step_halting_mask=torch.tensor([[False], [True]], dtype=torch.bool),
             branch_move_targets=torch.tensor(
                 [[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]],
                 dtype=torch.float32,
