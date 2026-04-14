@@ -148,6 +148,7 @@ def test_metadata_contract_and_explicit_micro_feedback() -> None:
     assert hasattr(r, "microplan_result")
     assert hasattr(r, "microplan_summary")
     assert hasattr(r, "halted_early_pre_micro")
+    assert hasattr(r, "microplan_feedback_metadata")
 
 
 def test_uncertainty_threshold_triggers_micro(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -196,6 +197,121 @@ def test_uncertainty_threshold_triggers_micro(monkeypatch: pytest.MonkeyPatch) -
 
     assert r.microplan_invoked
     assert captured == fens
+
+
+def test_no_micro_path_feedback_metadata_absent() -> None:
+    """Without micro-planning, no feedback is prepared for refinement."""
+    fens = _fixture_fens(2)
+    batch = build_synthetic_trace_batch(batch_size=2).board
+    planner = RecurrentPlanner(ModelConfig(num_recurrent_steps=8, num_branches=2))
+
+    r = research_inference_with_microplan(
+        planner,
+        batch,
+        root_fens=fens,
+        min_steps_before_micro_trigger=1,
+        max_recurrent_steps_before_micro=4,
+        uncertainty_micro_trigger_threshold=1e9,
+        post_microplan_refinement_steps=2,
+    )
+
+    assert not r.microplan_invoked
+    assert r.microplan_feedback_metadata is None
+
+
+def test_micro_feedback_applied_before_refinement_and_in_metadata(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Micro-plan evidence is written into the latent before post-micro steps."""
+    fens = _fixture_fens(1)
+    batch = build_synthetic_trace_batch(batch_size=1).board
+    planner = RecurrentPlanner(ModelConfig(num_recurrent_steps=8, num_branches=2))
+
+    monkeypatch.setattr(
+        "neuralchessengine.runtime.research_microplan_inference.run_micro_planner",
+        lambda *a, **k: SimpleNamespace(
+            selected_moves=(("e2e4",),),
+            child_fens=(("child",),),
+            child_wdl_logits=torch.zeros(1, 1, 3),
+            child_uncertainty=torch.tensor([[0.7]]),
+        ),
+    )
+
+    r = research_inference_with_microplan(
+        planner,
+        batch,
+        root_fens=fens,
+        min_steps_before_micro_trigger=1,
+        max_recurrent_steps_before_micro=3,
+        micro_trigger=lambda _s, _o: True,
+        post_microplan_refinement_steps=2,
+        microplan_feedback_scale=0.25,
+    )
+
+    assert r.microplan_invoked
+    meta = r.microplan_feedback_metadata
+    assert meta is not None
+    assert meta["applied"] is True
+    assert meta["scale"] == 0.25
+    assert meta["refinement_steps_after_writeback"] == 2
+    assert "per_batch_feedback_scalar" in meta
+
+
+def test_feedback_scale_changes_post_micro_refinement_outputs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Non-zero feedback must alter recurrent outputs after micro-plan vs zero scale."""
+    fens = _fixture_fens(1)
+    batch = build_synthetic_trace_batch(batch_size=1).board
+    cfg = ModelConfig(num_recurrent_steps=8, num_branches=2)
+
+    monkeypatch.setattr(
+        "neuralchessengine.runtime.research_microplan_inference.run_micro_planner",
+        lambda *a, **k: SimpleNamespace(
+            selected_moves=(("e2e4",),),
+            child_fens=(("child",),),
+            child_wdl_logits=torch.zeros(1, 1, 3),
+            child_uncertainty=torch.tensor([[1.5]]),
+        ),
+    )
+
+    p0 = RecurrentPlanner(cfg)
+    p1 = RecurrentPlanner(cfg)
+    p1.load_state_dict(p0.state_dict())
+    r0 = research_inference_with_microplan(
+        p0,
+        batch,
+        root_fens=fens,
+        min_steps_before_micro_trigger=1,
+        max_recurrent_steps_before_micro=2,
+        micro_trigger=lambda _s, _o: True,
+        post_microplan_refinement_steps=2,
+        microplan_feedback_scale=0.0,
+    )
+    r1 = research_inference_with_microplan(
+        p1,
+        batch,
+        root_fens=fens,
+        min_steps_before_micro_trigger=1,
+        max_recurrent_steps_before_micro=2,
+        micro_trigger=lambda _s, _o: True,
+        post_microplan_refinement_steps=2,
+        microplan_feedback_scale=3.0,
+    )
+
+    assert r0.microplan_feedback_metadata is not None
+    assert r0.microplan_feedback_metadata["applied"] is False
+    assert r1.microplan_feedback_metadata is not None
+    assert r1.microplan_feedback_metadata["applied"] is True
+
+    torch.testing.assert_close(
+        r0.outputs.step_policy_logits[0],
+        r1.outputs.step_policy_logits[0],
+    )
+    assert not torch.allclose(
+        r0.outputs.step_policy_logits[-1],
+        r1.outputs.step_policy_logits[-1],
+    )
 
 
 def test_halting_exits_before_micro(monkeypatch: pytest.MonkeyPatch) -> None:

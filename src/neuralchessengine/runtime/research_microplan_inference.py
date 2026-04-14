@@ -29,6 +29,7 @@ class ResearchMicroplanInferenceResult:
     microplan_result: object | None
     microplan_summary: dict | None
     halted_early_pre_micro: bool
+    microplan_feedback_metadata: dict | None
 
 
 def _should_run_microplan(
@@ -56,6 +57,50 @@ def _microplan_summary(result: object) -> dict:
     }
 
 
+def _deterministic_unit_direction(d_model: int, device: torch.device, dtype: torch.dtype) -> torch.Tensor:
+    """Fixed unit vector in R^{d_model} for bounded latent write-back (no learned weights)."""
+    idx = torch.arange(d_model, device=device, dtype=dtype)
+    v = torch.sin(idx * (2.404825557695077 / max(d_model, 1)))
+    return v / (v.norm() + 1e-8)
+
+
+def _apply_microplan_latent_feedback(
+    latent: torch.Tensor,
+    microplan_result: object,
+    *,
+    scale: float,
+) -> tuple[torch.Tensor, dict]:
+    """Inject a deterministic summary of micro-plan child uncertainty into the global token.
+
+    This does not change the transformer trunk; it only adjusts the recurrent latent
+    state before post-micro :meth:`RecurrentPlanner.step` calls. Scalars are bounded via
+    ``tanh(mean child uncertainty per root)`` and scaled by ``scale``.
+    """
+    child_uncertainty = getattr(microplan_result, "child_uncertainty", None)
+    if not isinstance(child_uncertainty, torch.Tensor):
+        raise TypeError("microplan_result.child_uncertainty must be a torch.Tensor")
+    u = child_uncertainty.to(device=latent.device, dtype=latent.dtype)
+    if u.dim() != 2:
+        raise ValueError("child_uncertainty must be 2-D [batch, branches]")
+    per_root_mean = u.mean(dim=1)
+    bounded = torch.tanh(per_root_mean)
+    d_model = latent.shape[-1]
+    direction = _deterministic_unit_direction(d_model, latent.device, latent.dtype)
+    delta = (float(scale) * bounded).unsqueeze(-1) * direction
+    latent_out = latent.clone()
+    latent_out[:, 0] = latent_out[:, 0] + delta
+    applied = float(scale) != 0.0 and bool(torch.any(delta != 0).item())
+    meta = {
+        "applied": applied,
+        "scale": float(scale),
+        "per_batch_feedback_scalar": [float(x) for x in bounded.detach().cpu().tolist()],
+        "mean_child_uncertainty_per_root": [float(x) for x in per_root_mean.detach().cpu().tolist()],
+        "global_token_index": 0,
+        "direction_l2_norm": float(direction.norm().item()),
+    }
+    return latent_out, meta
+
+
 def research_inference_with_microplan(
     planner: RecurrentPlanner,
     board: BoardBatch,
@@ -69,14 +114,15 @@ def research_inference_with_microplan(
     uncertainty_micro_trigger_threshold: float | None = None,
     post_microplan_refinement_steps: int = 0,
     micro_num_branches: int | None = None,
+    microplan_feedback_scale: float = 0.1,
 ) -> ResearchMicroplanInferenceResult:
     """Run recurrent planning, optionally invoke :func:`run_micro_planner` once, then refine.
 
     This is additive to :func:`adaptive_recurrent_inference`: it uses the same
     ``embedder`` → ``step`` loop and does not change the recurrent planner
-    architecture. Micro-plan feedback lives on this result object (and in
-    ``microplan_result``); recurrent ``outputs`` are not silently overwritten
-    by micro-plan tensors.
+    architecture. When micro-planning runs and ``post_microplan_refinement_steps > 0``,
+    a bounded summary of micro-plan child uncertainty is written into the global
+    latent token **before** those refinement steps (see ``microplan_feedback_metadata``).
 
     Phase 1 runs at most ``max_recurrent_steps_before_micro`` planner steps.
     After ``min_steps_before_micro_trigger``, each step may invoke micro-planning
@@ -104,10 +150,13 @@ def research_inference_with_microplan(
             is >= this value (only if ``micro_trigger`` is None).
         post_microplan_refinement_steps: Extra recurrent steps after micro-planning.
         micro_num_branches: Forwarded to :func:`run_micro_planner` when invoked.
+        microplan_feedback_scale: Scale for deterministic latent write-back from micro-plan
+            evidence before post-micro refinement. ``0.0`` disables the adjustment (metadata
+            still records ``applied: False`` when refinement runs).
 
     Returns:
         :class:`ResearchMicroplanInferenceResult` with recurrent outputs, step counts,
-        and optional micro-plan artifacts.
+        optional micro-plan artifacts, and optional ``microplan_feedback_metadata``.
     """
     if len(root_fens) != board.square_tokens.shape[0]:
         raise ValueError("root_fens length must match board batch size")
@@ -127,6 +176,7 @@ def research_inference_with_microplan(
 
     microplan_invoked = False
     microplan_result: object | None = None
+    microplan_feedback_metadata: dict | None = None
 
     for step_index in range(1, max_recurrent_steps_before_micro + 1):
         latent, outputs = planner.step(latent, legal_move_mask, padding_mask)
@@ -147,6 +197,17 @@ def research_inference_with_microplan(
             break
 
     recurrent_steps_pre_micro = len(step_outputs)
+
+    if microplan_invoked and microplan_result is not None and post_microplan_refinement_steps > 0:
+        latent, microplan_feedback_metadata = _apply_microplan_latent_feedback(
+            latent,
+            microplan_result,
+            scale=microplan_feedback_scale,
+        )
+        microplan_feedback_metadata = {
+            **microplan_feedback_metadata,
+            "refinement_steps_after_writeback": post_microplan_refinement_steps,
+        }
 
     if microplan_invoked:
         for _ in range(post_microplan_refinement_steps):
@@ -171,4 +232,5 @@ def research_inference_with_microplan(
         microplan_result=microplan_result,
         microplan_summary=microplan_summary,
         halted_early_pre_micro=halted_early_pre_micro,
+        microplan_feedback_metadata=microplan_feedback_metadata,
     )
