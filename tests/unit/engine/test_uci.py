@@ -98,6 +98,26 @@ def test_go_movetime_waits_at_least_requested_ms(monkeypatch: pytest.MonkeyPatch
     assert sleeps == [0.04]
 
 
+@pytest.mark.parametrize("command", ["go movetime nope", "go movetime -40"])
+def test_go_movetime_invalid_values_fall_back_to_immediate(
+    command: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sleeps: list[float] = []
+
+    def fake_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+
+    monkeypatch.setattr(time, "sleep", fake_sleep)
+
+    out = _session(
+        f"position startpos\n{command}\nquit\n",
+        select_move=lambda b: chess.Move.from_uci("e2e4").uci(),
+    )
+    assert "bestmove e2e4" in out
+    assert sleeps == []
+
+
 def test_illegal_selector_move_raises() -> None:
     stdin = io.StringIO("position startpos\ngo\nquit\n")
     stdout = io.StringIO()
@@ -109,12 +129,26 @@ def test_illegal_selector_move_raises() -> None:
         run_uci_session(stdin, stdout, select_move=bad)
 
 
+def test_invalid_selector_uci_raises_clear_error() -> None:
+    stdin = io.StringIO("position startpos\ngo\nquit\n")
+    stdout = io.StringIO()
+
+    with pytest.raises(ValueError, match="invalid UCI move"):
+        run_uci_session(stdin, stdout, select_move=lambda _: "not_uci")
+
+
 def test_uci_server_class_runs_until_quit() -> None:
     stdin = io.StringIO("uci\nquit\n")
     stdout = io.StringIO()
     server = UCIServer(select_move=lambda b: "e2e4")
     server.run(stdin, stdout)
     assert "uciok" in stdout.getvalue()
+
+
+def test_run_uci_session_stops_cleanly_on_eof() -> None:
+    out = _session("uci\nisready\n", select_move=lambda b: "e2e4")
+    assert "uciok" in out
+    assert "readyok" in out
 
 
 def test_empty_lines_are_ignored() -> None:

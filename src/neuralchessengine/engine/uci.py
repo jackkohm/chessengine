@@ -18,13 +18,20 @@ def _write_line(stdout: TextIO, line: str) -> None:
 
 
 def _parse_go_movetime_ms(line: str) -> int:
-    """Return movetime in milliseconds from a ``go ...`` command (0 if absent)."""
+    """Return movetime in milliseconds from a ``go ...`` command (0 if absent).
+
+    Invalid or negative values are treated as zero so malformed GUI input cannot
+    crash this bounded host loop.
+    """
     parts = line.split()
     ms = 0
     i = 1
     while i < len(parts):
         if parts[i] == "movetime" and i + 1 < len(parts):
-            ms = int(parts[i + 1])
+            try:
+                ms = max(int(parts[i + 1]), 0)
+            except ValueError:
+                ms = 0
             i += 2
         else:
             i += 1
@@ -89,7 +96,11 @@ class UCIServer:
                 if movetime_ms > 0:
                     time.sleep(movetime_ms / 1000.0)
                 uci = self.select_move(board)
-                move = chess.Move.from_uci(uci)
+                try:
+                    move = chess.Move.from_uci(uci)
+                except ValueError as exc:
+                    msg = f"Selector returned invalid UCI move {uci!r}"
+                    raise ValueError(msg) from exc
                 if move not in board.legal_moves:
                     msg = f"Selector returned {uci!r} which is not legal in this position"
                     raise ValueError(msg)
