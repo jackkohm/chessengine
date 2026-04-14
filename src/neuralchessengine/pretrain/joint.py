@@ -104,21 +104,34 @@ def joint_pretrain_loss(
         total = total + weights.drawability * term
         metrics["drawability_loss"] = term.detach()
     if batch.next_move_targets is not None:
-        term = next_move_cross_entropy_loss(outputs, batch.next_move_targets)
+        term = next_move_cross_entropy_loss(
+            outputs,
+            batch.next_move_targets,
+            ignore_index=JOINT_IGNORE_INDEX,
+        )
         total = total + weights.next_move * term
         metrics["next_move_loss"] = term.detach()
     if batch.next_in_check_targets is not None:
-        term = next_in_check_cross_entropy_loss(outputs, batch.next_in_check_targets)
+        term = next_in_check_cross_entropy_loss(
+            outputs,
+            batch.next_in_check_targets,
+            ignore_index=JOINT_IGNORE_INDEX,
+        )
         total = total + weights.next_in_check * term
         metrics["next_in_check_loss"] = term.detach()
     if batch.next_irreversible_targets is not None:
-        term = next_irreversible_cross_entropy_loss(outputs, batch.next_irreversible_targets)
+        term = next_irreversible_cross_entropy_loss(
+            outputs,
+            batch.next_irreversible_targets,
+            ignore_index=JOINT_IGNORE_INDEX,
+        )
         total = total + weights.next_irreversible * term
         metrics["next_irreversible_loss"] = term.detach()
     if batch.next_legal_count_bucket_targets is not None:
         term = next_legal_count_bucket_cross_entropy_loss(
             outputs,
             batch.next_legal_count_bucket_targets,
+            ignore_index=JOINT_IGNORE_INDEX,
         )
         total = total + weights.next_legal_count_bucket * term
         metrics["next_legal_count_bucket_loss"] = term.detach()

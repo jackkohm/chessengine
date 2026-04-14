@@ -6,6 +6,7 @@ import torch
 import torch.nn.functional as F
 
 from neuralchessengine.pretrain.joint import (
+    JOINT_IGNORE_INDEX,
     JointPretrainBatch,
     JointPretrainWeights,
     build_joint_pretrain_batch,
@@ -175,3 +176,43 @@ def test_joint_metrics_only_include_active_aux_heads() -> None:
     assert "repetition_loss" in metrics
     assert "next_move_loss" not in metrics
     assert "drawability_loss" not in metrics
+
+
+def test_joint_pretrain_loss_treats_all_ignored_move_heads_as_zero_loss() -> None:
+    b = _minimal_pretrain_batch_like()
+    joint_batch = JointPretrainBatch(
+        pretrain=b,
+        next_move_targets=torch.tensor([JOINT_IGNORE_INDEX], dtype=torch.long),
+        next_in_check_targets=torch.tensor([JOINT_IGNORE_INDEX], dtype=torch.long),
+        next_irreversible_targets=torch.tensor([JOINT_IGNORE_INDEX], dtype=torch.long),
+        next_legal_count_bucket_targets=torch.tensor([JOINT_IGNORE_INDEX], dtype=torch.long),
+    )
+    outputs = _minimal_outputs()
+
+    loss, metrics = joint_pretrain_loss(outputs, joint_batch, JointPretrainWeights())
+    base_loss, _ = pretrain_loss(outputs, b)
+
+    assert torch.isfinite(loss)
+    assert torch.allclose(loss, base_loss)
+    assert torch.equal(metrics["next_move_loss"], torch.tensor(0.0))
+    assert torch.equal(metrics["next_in_check_loss"], torch.tensor(0.0))
+    assert torch.equal(metrics["next_irreversible_loss"], torch.tensor(0.0))
+    assert torch.equal(metrics["next_legal_count_bucket_loss"], torch.tensor(0.0))
+
+
+def test_build_joint_pretrain_batch_empty_game_marks_move_heads_ignored() -> None:
+    import chess
+
+    from neuralchessengine.board.history import GameHistory
+
+    batch = build_joint_pretrain_batch(
+        [GameHistory(start_fen=chess.STARTING_FEN, moves=())],
+        mask_probability=0.3,
+        seed=1,
+    )
+
+    assert batch.pretrain.board.square_tokens.shape[0] == 1
+    assert int(batch.next_move_targets[0].item()) == JOINT_IGNORE_INDEX
+    assert int(batch.next_in_check_targets[0].item()) == JOINT_IGNORE_INDEX
+    assert int(batch.next_irreversible_targets[0].item()) == JOINT_IGNORE_INDEX
+    assert int(batch.next_legal_count_bucket_targets[0].item()) == JOINT_IGNORE_INDEX

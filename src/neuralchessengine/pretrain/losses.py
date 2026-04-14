@@ -35,25 +35,70 @@ def pretrain_loss(outputs, batch):
     return loss, metrics
 
 
+def _classification_cross_entropy_loss(
+    logits: torch.Tensor,
+    targets: torch.Tensor,
+    ignore_index: int | None = None,
+) -> torch.Tensor:
+    if ignore_index is None:
+        return F.cross_entropy(logits, targets)
+    valid_mask = targets != ignore_index
+    if not valid_mask.any():
+        return logits.sum() * 0.0
+    return F.cross_entropy(logits[valid_mask], targets[valid_mask])
+
+
 def repetition_cross_entropy_loss(outputs, targets: torch.Tensor) -> torch.Tensor:
-    return F.cross_entropy(outputs.repetition_logits, targets)
+    return _classification_cross_entropy_loss(outputs.repetition_logits, targets)
 
 
 def drawability_cross_entropy_loss(outputs, targets: torch.Tensor) -> torch.Tensor:
-    return F.cross_entropy(outputs.drawability_logits, targets)
+    return _classification_cross_entropy_loss(outputs.drawability_logits, targets)
 
 
-def next_move_cross_entropy_loss(outputs, targets: torch.Tensor) -> torch.Tensor:
-    return F.cross_entropy(outputs.next_move_logits, targets)
+def next_move_cross_entropy_loss(
+    outputs,
+    targets: torch.Tensor,
+    ignore_index: int | None = None,
+) -> torch.Tensor:
+    return _classification_cross_entropy_loss(
+        outputs.next_move_logits,
+        targets,
+        ignore_index=ignore_index,
+    )
 
 
-def next_in_check_cross_entropy_loss(outputs, targets: torch.Tensor) -> torch.Tensor:
-    return F.cross_entropy(outputs.next_in_check_logits, targets)
+def next_in_check_cross_entropy_loss(
+    outputs,
+    targets: torch.Tensor,
+    ignore_index: int | None = None,
+) -> torch.Tensor:
+    return _classification_cross_entropy_loss(
+        outputs.next_in_check_logits,
+        targets,
+        ignore_index=ignore_index,
+    )
 
 
-def next_irreversible_cross_entropy_loss(outputs, targets: torch.Tensor) -> torch.Tensor:
-    return F.cross_entropy(outputs.next_irreversible_logits, targets)
+def next_irreversible_cross_entropy_loss(
+    outputs,
+    targets: torch.Tensor,
+    ignore_index: int | None = None,
+) -> torch.Tensor:
+    return _classification_cross_entropy_loss(
+        outputs.next_irreversible_logits,
+        targets,
+        ignore_index=ignore_index,
+    )
 
 
-def next_legal_count_bucket_cross_entropy_loss(outputs, targets: torch.Tensor) -> torch.Tensor:
-    return F.cross_entropy(outputs.next_legal_count_bucket_logits, targets)
+def next_legal_count_bucket_cross_entropy_loss(
+    outputs,
+    targets: torch.Tensor,
+    ignore_index: int | None = None,
+) -> torch.Tensor:
+    return _classification_cross_entropy_loss(
+        outputs.next_legal_count_bucket_logits,
+        targets,
+        ignore_index=ignore_index,
+    )
