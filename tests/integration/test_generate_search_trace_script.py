@@ -29,6 +29,12 @@ def _uci_moves(*parts: str) -> list[chess.Move]:
     return [chess.Move.from_uci(p) for p in parts]
 
 
+def _assert_non_placeholder_distribution(values: tuple[float, ...], width: int) -> None:
+    assert len(values) == width
+    assert any(value != 0.0 for value in values)
+    assert sum(values) == pytest.approx(1.0)
+
+
 def test_generate_search_trace_main_writes_enriched_jsonl(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Exercise `main()` with a fake UCI engine (no external binary)."""
     root = chess.Board().epd()
@@ -119,5 +125,14 @@ def test_generate_search_trace_main_writes_enriched_jsonl(tmp_path: Path, monkey
     assert mod.main(argv) == 0
     records = load_search_trace_records(out)
     assert len(records) == 1
-    assert records[0].wdl != (0.0, 0.0, 0.0)
-    assert any(h > 0.0 for h in (b.hazard for b in records[0].branches))
+    record = records[0]
+    _assert_non_placeholder_distribution(record.wdl, 3)
+    _assert_non_placeholder_distribution(record.mate_distance, 6)
+    _assert_non_placeholder_distribution(record.conversion, 4)
+    _assert_non_placeholder_distribution(record.move_quality, 8)
+    _assert_non_placeholder_distribution(record.collapse, 4)
+    assert len(record.branches) == 2
+    for branch in record.branches:
+        assert branch.wdl != (1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0)
+        assert sum(branch.wdl) == pytest.approx(1.0)
+        assert branch.hazard > 0.0
