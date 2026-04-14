@@ -1,0 +1,117 @@
+"""Run multi-round self-training and keep latest pretrainer/planner checkpoints updated."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+from _bootstrap import bootstrap_local_src
+
+bootstrap_local_src()
+
+import chess
+
+from neuralchessengine.config import ModelConfig
+from neuralchessengine.training.selftrain_loop import SelfTrainLoopConfig, run_selftrain_loop
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    default_config = ModelConfig()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--rounds", type=int, default=4, help="Number of self-training rounds to run")
+    parser.add_argument("--games", type=int, default=2, help="Fresh self-play games per round")
+    parser.add_argument(
+        "--batch-size",
+        type=int,
+        default=2,
+        help="Joint batch size when not using replay/corpus mix slots",
+    )
+    parser.add_argument("--max-plies", type=int, default=16, help="Ply cap per self-play game")
+    parser.add_argument("--mask-probability", type=float, default=0.1, help="Mask probability for joint batch")
+    parser.add_argument(
+        "--selector-mode",
+        choices=("first-legal", "planner"),
+        default="planner",
+        help="Self-play move source for fresh games",
+    )
+    parser.add_argument("--learning-rate", type=float, default=1e-3, help="AdamW learning rate")
+    parser.add_argument("--device", type=str, default="cpu", help='Torch device, e.g. "cpu" or "cuda:0"')
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Resume model weights from --pretrainer-checkpoint before running new rounds",
+    )
+    parser.add_argument("--pretrainer-checkpoint", type=Path, required=True, help="Latest pretrainer checkpoint path")
+    parser.add_argument("--planner-checkpoint", type=Path, required=True, help="Latest exported planner checkpoint path")
+    parser.add_argument("--round-metrics", type=Path, required=True, help="JSONL path for round-by-round metrics")
+    parser.add_argument("--sampling-seed", type=int, default=0, help="Base replay sampling seed")
+    parser.add_argument("--joint-batch-seed", type=int, default=1, help="Base joint batch seed")
+    parser.add_argument("--replay-sampling-seed", type=int, default=None, help="Optional base replay-only seed")
+    parser.add_argument("--corpus-sampling-seed", type=int, default=None, help="Optional base corpus sampling seed")
+    parser.add_argument("--buffer-capacity", type=int, default=None, help="Replay buffer capacity (default: auto)")
+    parser.add_argument("--start-fen", type=str, default=chess.STARTING_FEN, help="Root position for self-play")
+    parser.add_argument("--replay-slots", type=int, default=0, help="Replay samples per mixed round")
+    parser.add_argument("--corpus-slots", type=int, default=0, help="Corpus samples per mixed round")
+    parser.add_argument("--pgn", type=Path, default=None, help="Optional PGN corpus path for corpus slots")
+    parser.add_argument("--d-model", type=int, default=default_config.d_model)
+    parser.add_argument("--num-heads", type=int, default=default_config.num_heads)
+    parser.add_argument("--ffn-dim", type=int, default=default_config.ffn_dim)
+    parser.add_argument("--num-layers", type=int, default=default_config.num_layers)
+    parser.add_argument("--num-recurrent-steps", type=int, default=default_config.num_recurrent_steps)
+    parser.add_argument("--dropout", type=float, default=default_config.dropout)
+    return parser
+
+
+def main() -> None:
+    parser = _build_parser()
+    args = parser.parse_args()
+
+    model_config = ModelConfig(
+        d_model=args.d_model,
+        num_heads=args.num_heads,
+        ffn_dim=args.ffn_dim,
+        num_layers=args.num_layers,
+        num_recurrent_steps=args.num_recurrent_steps,
+        dropout=args.dropout,
+    )
+    loop_config = SelfTrainLoopConfig(
+        rounds=args.rounds,
+        new_games_per_round=args.games,
+        batch_size=args.batch_size,
+        max_plies=args.max_plies,
+        mask_probability=args.mask_probability,
+        selector_mode=args.selector_mode,
+        learning_rate=args.learning_rate,
+        sampling_seed=args.sampling_seed,
+        joint_batch_seed=args.joint_batch_seed,
+        replay_sampling_seed=args.replay_sampling_seed,
+        corpus_sampling_seed=args.corpus_sampling_seed,
+        buffer_capacity=args.buffer_capacity,
+        start_fen=args.start_fen,
+        replay_slots=args.replay_slots,
+        corpus_slots=args.corpus_slots,
+        pgn_path=args.pgn,
+    )
+
+    records = run_selftrain_loop(
+        model_config=model_config,
+        loop_config=loop_config,
+        pretrainer_checkpoint_path=args.pretrainer_checkpoint,
+        planner_checkpoint_path=args.planner_checkpoint,
+        round_metrics_path=args.round_metrics,
+        device=args.device,
+        resume=args.resume,
+    )
+    summary = {
+        "rounds_completed": len(records),
+        "pretrainer_checkpoint": str(args.pretrainer_checkpoint),
+        "planner_checkpoint": str(args.planner_checkpoint),
+        "round_metrics": str(args.round_metrics),
+        "last_round": records[-1] if records else None,
+    }
+    print(json.dumps(summary, indent=2))
+
+
+if __name__ == "__main__":
+    main()
