@@ -1,0 +1,14 @@
+[Event "Club Championship"]
+[Site "Local Club"]
+[Date "2026.04.13"]
+[Round "1"]
+[White "Alice"]
+[Black "Bob"]
+[WhiteElo "1842"]
+[BlackElo "1765"]
+[Result "1-0"]
+[GameSource "human"]
+[Opening "Ruy Lopez"]
+[TimeControl "600+5"]
+
+1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 1-0

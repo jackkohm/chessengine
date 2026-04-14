@@ -1,0 +1,16 @@
+[Event "Engine Match"]
+[Site "CI Bench"]
+[Date "2026.04.13"]
+[Round "7"]
+[White "EngineAlpha"]
+[Black "EngineBeta"]
+[WhiteElo "3200"]
+[BlackElo "3200"]
+[Result "1/2-1/2"]
+[SetUp "1"]
+[FEN "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"]
+[GameSource "engine"]
+[Opening "Ruy Lopez"]
+[TimeControl "40/60+0.05"]
+
+3. Bb5 a6 4. Ba4 Nf6 1/2-1/2

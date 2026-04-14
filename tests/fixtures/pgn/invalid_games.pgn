@@ -1,0 +1,34 @@
+[Event "Broken Setup"]
+[Site "Parser Lab"]
+[Date "2026.04.13"]
+[Round "1"]
+[White "BrokenWhite"]
+[Black "BrokenBlack"]
+[Result "*"]
+[SetUp "1"]
+[FEN "not-a-fen"]
+[GameSource "unknown"]
+
+1. e4 *
+
+[Event "Illegal Sequence"]
+[Site "Parser Lab"]
+[Date "2026.04.13"]
+[Round "2"]
+[White "EngineAlpha"]
+[Black "EngineBeta"]
+[Result "*"]
+[GameSource "engine"]
+
+1. e4 e5 2. Qh5 Nc6 3. Qxe5+ Nxe5 4. Qxe5+ *
+
+[Event "No Moves"]
+[Site "Parser Lab"]
+[Date "2026.04.13"]
+[Round "3"]
+[White "Alice"]
+[Black "Bob"]
+[Result "*"]
+[GameSource "human"]
+
+*
