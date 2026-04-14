@@ -9,6 +9,7 @@ dependencies:
   - pytorch
   - pytorch-cuda
   - numpy
+  - matplotlib
   - pip:
       - python-chess
       - pytest
