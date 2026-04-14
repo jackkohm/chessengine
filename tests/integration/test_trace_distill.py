@@ -28,8 +28,10 @@ EXPECTED_TRACE_DISTILL_METRICS = (
     "uncertainty_loss",
     "halting_loss",
     "halting_benefit_loss",
+    "move_criticality_loss",
     "step_halting_benefit_loss",
     "mean_halting_benefit_target",
+    "mean_move_criticality_target",
 )
 
 
@@ -41,7 +43,7 @@ def assert_expected_trace_distill_metrics(metrics: dict[str, float]) -> None:
     component_sum = sum(
         metrics[key]
         for key in EXPECTED_TRACE_DISTILL_METRICS
-        if key not in ("loss", "mean_halting_benefit_target")
+        if key not in ("loss", "mean_halting_benefit_target", "mean_move_criticality_target")
     )
     assert metrics["loss"] == pytest.approx(component_sum, rel=1e-6, abs=1e-6)
 

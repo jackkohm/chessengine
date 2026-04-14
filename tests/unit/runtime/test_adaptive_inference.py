@@ -83,6 +83,7 @@ def test_adaptive_preserves_output_shapes_and_matches_fixed_forward() -> None:
     assert torch.allclose(out.step_policy_logits, ref_out.step_policy_logits)
     assert torch.allclose(out.halting_logits, ref_out.halting_logits)
     assert torch.allclose(out.halting_benefit_logits, ref_out.halting_benefit_logits)
+    assert torch.allclose(out.move_criticality_logits, ref_out.move_criticality_logits)
 
 
 def test_default_halting_threshold_stops_early(monkeypatch: pytest.MonkeyPatch) -> None:

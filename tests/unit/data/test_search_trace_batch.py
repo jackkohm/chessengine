@@ -25,6 +25,7 @@ def test_build_search_trace_batch_aligns_budget_steps_and_derives_targets() -> N
         [1.0, 0.0, 0.0, 0.0],
     ]
     assert batch.uncertainty_targets.tolist() == [0.5, 0.5]
+    assert batch.move_criticality_targets.tolist() == [0.75, 0.75]
     assert batch.halting_targets.tolist() == [1.0, 1.0]
     assert batch.halting_benefit_targets.tolist() == [0.5, 0.5]
 
@@ -49,6 +50,7 @@ def test_build_search_trace_batch_uses_requested_horizon_for_derived_targets() -
     batch = build_search_trace_batch(records, num_recurrent_steps=2)
 
     assert batch.uncertainty_targets.tolist() == [1.0, 1.0]
+    assert batch.move_criticality_targets.tolist() == [1.0, 1.0]
     assert batch.halting_targets.tolist() == [0.0, 0.0]
     assert batch.halting_benefit_targets.tolist() == [0.5, 0.5]
 

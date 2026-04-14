@@ -29,6 +29,7 @@ def test_search_trace_total_loss_reports_branch_uncertainty_component() -> None:
         uncertainty=torch.tensor([0.25], dtype=torch.float32),
         halting_logits=torch.tensor([0.1], dtype=torch.float32),
         halting_benefit_logits=torch.tensor([-20.0], dtype=torch.float32),
+        move_criticality_logits=torch.tensor([-20.0], dtype=torch.float32),
         step_rank_stability_logits=torch.tensor(
             [[[20.0, -20.0, 20.0]], [[20.0, -20.0, 20.0]]],
             dtype=torch.float32,
@@ -70,6 +71,7 @@ def test_search_trace_total_loss_reports_branch_uncertainty_component() -> None:
         uncertainty_targets=torch.tensor([0.5], dtype=torch.float32),
         halting_targets=torch.tensor([1.0], dtype=torch.float32),
         halting_benefit_targets=torch.tensor([0.0], dtype=torch.float32),
+        move_criticality_targets=torch.tensor([0.0], dtype=torch.float32),
         step_halting_benefit_targets=torch.tensor([[0.0], [0.0]], dtype=torch.float32),
     )
 

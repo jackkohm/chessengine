@@ -58,6 +58,7 @@ def test_search_trace_total_loss_is_finite_and_reports_component_sum() -> None:
         uncertainty=torch.tensor([0.25], dtype=torch.float32),
         halting_logits=torch.tensor([0.1], dtype=torch.float32),
         halting_benefit_logits=torch.tensor([-20.0], dtype=torch.float32),
+        move_criticality_logits=torch.tensor([-20.0], dtype=torch.float32),
         step_rank_stability_logits=torch.tensor(
             [
                 [[20.0, -20.0, 20.0]],
@@ -124,6 +125,7 @@ def test_search_trace_total_loss_is_finite_and_reports_component_sum() -> None:
         uncertainty_targets=torch.tensor([0.5], dtype=torch.float32),
         halting_targets=torch.tensor([1.0], dtype=torch.float32),
         halting_benefit_targets=torch.tensor([0.0], dtype=torch.float32),
+        move_criticality_targets=torch.tensor([0.5], dtype=torch.float32),
         step_halting_benefit_targets=torch.tensor([[0.0], [0.0], [0.0]], dtype=torch.float32),
     )
 
@@ -159,6 +161,7 @@ def test_search_trace_total_loss_is_finite_and_reports_component_sum() -> None:
         + metrics["uncertainty_loss"]
         + metrics["halting_loss"]
         + metrics["halting_benefit_loss"]
+        + metrics["move_criticality_loss"]
         + metrics["step_halting_benefit_loss"]
     )
 
@@ -167,6 +170,8 @@ def test_search_trace_total_loss_is_finite_and_reports_component_sum() -> None:
     assert torch.allclose(step_policy, expected_step_policy)
     assert torch.allclose(loss.detach(), component_sum)
     assert torch.allclose(metrics["loss"], component_sum)
+    assert "move_criticality_loss" in metrics
+    assert metrics["mean_move_criticality_target"].item() == pytest.approx(0.5, abs=1e-5)
 
 
 def test_search_trace_total_loss_rejects_branch_continuation_bucket_mismatch() -> None:
@@ -193,6 +198,7 @@ def test_search_trace_total_loss_rejects_branch_continuation_bucket_mismatch() -
         uncertainty=torch.tensor([0.25], dtype=torch.float32),
         halting_logits=torch.tensor([0.1], dtype=torch.float32),
         halting_benefit_logits=torch.tensor([-20.0], dtype=torch.float32),
+        move_criticality_logits=torch.tensor([-20.0], dtype=torch.float32),
         step_rank_stability_logits=torch.tensor(
             [
                 [[20.0, -20.0, 20.0]],
@@ -241,6 +247,7 @@ def test_search_trace_total_loss_rejects_branch_continuation_bucket_mismatch() -
         uncertainty_targets=torch.tensor([0.5], dtype=torch.float32),
         halting_targets=torch.tensor([1.0], dtype=torch.float32),
         halting_benefit_targets=torch.tensor([0.0], dtype=torch.float32),
+        move_criticality_targets=torch.tensor([0.5], dtype=torch.float32),
         step_halting_benefit_targets=torch.tensor([[0.0], [0.0]], dtype=torch.float32),
     )
 

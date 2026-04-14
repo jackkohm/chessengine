@@ -172,6 +172,10 @@ def search_trace_total_loss(outputs, batch):
         outputs.halting_benefit_logits,
         batch.halting_benefit_targets,
     )
+    move_criticality = halting_benefit_mse_loss(
+        outputs.move_criticality_logits,
+        batch.move_criticality_targets,
+    )
     step_halting_benefit = step_halting_benefit_mse_loss(
         outputs.step_halting_benefit_logits,
         batch.step_halting_benefit_targets,
@@ -213,6 +217,7 @@ def search_trace_total_loss(outputs, batch):
         + step_improvement
         + step_halting
         + halting_benefit
+        + move_criticality
         + step_halting_benefit
         + branch_moves
         + branch_reply
@@ -239,6 +244,8 @@ def search_trace_total_loss(outputs, batch):
         "step_improvement_loss": step_improvement.detach(),
         "step_halting_loss": step_halting.detach(),
         "halting_benefit_loss": halting_benefit.detach(),
+        "move_criticality_loss": move_criticality.detach(),
+        "mean_move_criticality_target": batch.move_criticality_targets.mean().detach(),
         "step_halting_benefit_loss": step_halting_benefit.detach(),
         "mean_halting_benefit_target": batch.halting_benefit_targets.mean().detach(),
         "branch_move_loss": branch_moves.detach(),

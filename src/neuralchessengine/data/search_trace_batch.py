@@ -1,5 +1,6 @@
 import hashlib
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import chess
@@ -47,6 +48,7 @@ class SearchTraceBatch:
     step_halting_benefit_targets: torch.Tensor
     motif_targets: torch.Tensor
     motif_mask: torch.Tensor
+    move_criticality_targets: torch.Tensor
 
     def to(self, device: torch.device) -> "SearchTraceBatch":
         return SearchTraceBatch(
@@ -82,6 +84,7 @@ class SearchTraceBatch:
             step_halting_benefit_targets=self.step_halting_benefit_targets.to(device),
             motif_targets=self.motif_targets.to(device),
             motif_mask=self.motif_mask.to(device),
+            move_criticality_targets=self.move_criticality_targets.to(device),
         )
 
 
@@ -111,12 +114,38 @@ def _validate_budget_schedule(records: list[SearchTraceRecord], num_recurrent_st
     return expected
 
 
-def _derive_uncertainty_targets(selected_snapshots) -> torch.Tensor:
+def _adjacent_top_move_churn_rate(snapshots: Sequence) -> float:
+    """Fraction of consecutive budget snapshots where the top-1 move changes (rank churn)."""
+    top_moves = [snapshot.ranked_moves[0] for snapshot in snapshots]
+    if len(top_moves) < 2:
+        return 0.0
+    changes = sum(previous != current for previous, current in zip(top_moves, top_moves[1:]))
+    return changes / max(1, len(top_moves) - 1)
+
+
+def _deep_shallow_top_move_disagreement(snapshots: Sequence) -> float:
+    """1.0 if the shallowest and deepest snapshots disagree on top-1, else 0.0."""
+    if len(snapshots) < 2:
+        return 0.0
+    return float(snapshots[0].ranked_moves[0] != snapshots[-1].ranked_moves[0])
+
+
+def derive_move_criticality_targets(selected_snapshots: Sequence[Sequence]) -> torch.Tensor:
+    """Bounded [0, 1] supervision: mean of rank churn and deep-vs-shallow top-move disagreement.
+
+    Uses only ``ranked_moves`` from each budget snapshot (same signal family as
+    ``uncertainty_targets`` / halting-benefit rank geometry).
+    """
     values = []
     for snapshots in selected_snapshots:
-        top_moves = [snapshot.ranked_moves[0] for snapshot in snapshots]
-        changes = sum(previous != current for previous, current in zip(top_moves, top_moves[1:]))
-        values.append(changes / max(1, len(top_moves) - 1))
+        churn = _adjacent_top_move_churn_rate(snapshots)
+        disagree = _deep_shallow_top_move_disagreement(snapshots)
+        values.append(0.5 * churn + 0.5 * disagree)
+    return torch.tensor(values, dtype=torch.float32)
+
+
+def _derive_uncertainty_targets(selected_snapshots) -> torch.Tensor:
+    values = [_adjacent_top_move_churn_rate(snapshots) for snapshots in selected_snapshots]
     return torch.tensor(values, dtype=torch.float32)
 
 
@@ -431,4 +460,5 @@ def build_search_trace_batch(
         step_halting_benefit_targets=step_halting_benefit_targets,
         motif_targets=torch.tensor([record.motif_multi_hot for record in records], dtype=torch.float32),
         motif_mask=torch.tensor([record.motif_matched_puzzle for record in records], dtype=torch.bool),
+        move_criticality_targets=derive_move_criticality_targets(selected_snapshots),
     )

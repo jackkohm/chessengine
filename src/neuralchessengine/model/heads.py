@@ -27,6 +27,7 @@ class PlannerOutputs:
     uncertainty: torch.Tensor
     halting_logits: torch.Tensor
     halting_benefit_logits: torch.Tensor
+    move_criticality_logits: torch.Tensor
 
 
 class OutputHeads(nn.Module):
@@ -55,6 +56,7 @@ class OutputHeads(nn.Module):
         self.uncertainty_head = nn.Linear(config.d_model, 1)
         # Two scalars: halting (stability) and halting benefit / rank-regret supervision.
         self.halting_head = nn.Linear(config.d_model, 2)
+        self.move_criticality_head = nn.Linear(config.d_model, 1)
 
     def forward(self, pooled, legal_move_mask) -> PlannerOutputs:
         if not legal_move_mask.any(dim=-1).all():
@@ -93,6 +95,7 @@ class OutputHeads(nn.Module):
             uncertainty=torch.nn.functional.softplus(self.uncertainty_head(pooled)).squeeze(-1),
             halting_logits=halt[:, 0],
             halting_benefit_logits=halt[:, 1],
+            move_criticality_logits=self.move_criticality_head(pooled).squeeze(-1),
         )
 
 

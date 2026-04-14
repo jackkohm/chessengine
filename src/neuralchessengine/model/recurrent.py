@@ -28,6 +28,7 @@ class RecurrentOutputs:
     uncertainty: torch.Tensor
     halting_logits: torch.Tensor
     halting_benefit_logits: torch.Tensor
+    move_criticality_logits: torch.Tensor
     step_policy_logits: torch.Tensor
     step_rank_stability_logits: torch.Tensor
     step_improvement_logits: torch.Tensor
@@ -83,6 +84,7 @@ class RecurrentPlanner(nn.Module):
             uncertainty=last.uncertainty,
             halting_logits=last.halting_logits,
             halting_benefit_logits=last.halting_benefit_logits,
+            move_criticality_logits=last.move_criticality_logits,
             step_policy_logits=torch.stack([output.policy_logits for output in step_outputs], dim=0),
             step_rank_stability_logits=torch.stack([output.rank_stability_logits for output in step_outputs], dim=0),
             step_improvement_logits=torch.stack([output.improvement_logits for output in step_outputs], dim=0),

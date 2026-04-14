@@ -69,6 +69,7 @@ def test_total_loss_and_search_trace_loss_report_extended_value_components() -> 
             ),
             step_halting_logits=torch.tensor([[0.0], [20.0]], dtype=torch.float32),
             halting_benefit_logits=torch.tensor([-20.0], dtype=torch.float32),
+            move_criticality_logits=torch.tensor([-20.0], dtype=torch.float32),
             step_halting_benefit_logits=torch.tensor([[0.0], [-20.0]], dtype=torch.float32),
         ),
         SimpleNamespace(
@@ -106,6 +107,7 @@ def test_total_loss_and_search_trace_loss_report_extended_value_components() -> 
                 dtype=torch.float32,
             ),
             halting_benefit_targets=torch.tensor([0.0], dtype=torch.float32),
+            move_criticality_targets=torch.tensor([0.0], dtype=torch.float32),
             step_halting_benefit_targets=torch.tensor([[0.0], [0.0]], dtype=torch.float32),
         ),
     )
@@ -118,5 +120,6 @@ def test_total_loss_and_search_trace_loss_report_extended_value_components() -> 
     assert "branch_wdl_loss" in trace_metrics
     assert "branch_diversity_loss" in trace_metrics
     assert "branch_uncertainty_loss" in trace_metrics
+    assert "move_criticality_loss" in trace_metrics
     assert "mate_distance_loss" in trace_metrics
     assert "conversion_loss" in trace_metrics
